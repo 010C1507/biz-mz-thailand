@@ -37,3 +37,13 @@
 
 ## ถอนการติดตั้ง
 ลบ mz-seo.php (การ์ดขึ้น "ไม่ได้ติดตั้ง" AI Writer กลับมาใส่ meta ของมันเอง) คำอธิบายที่เขียนไว้ยังอยู่ใน post meta; ลบ option `mz_seo`, `mz_seo_usage` ได้ถ้าต้องการ
+
+## Deploy 20 ธ.ค. 2026 22:2x น.
+- merge PR #13 (merge commit 062c93c) อัปโหลด mz-seo.php 1.0.0 (49,914 B ตรงกับ main) และ mz-control-panel.php 1.3.0
+- mz-control-panel.php บนเว็บมีการ์ดคุกกี้ PDPA จาก branch cookie consent ที่ยังไม่ merge จึงอัปโหลดเป็นไฟล์รวม (main 1.3.0 + การ์ดคุกกี้) 29,463 B
+  เมื่อ merge branch cookie consent ให้รวมการ์ดทั้งสองไว้ด้วยกัน
+- สำรองก่อนแก้: domains/grey-penguin-791157.hostingersite.com/mz-backups/mz-control-panel-1.2.0-live-before-seo-20261220.php (นอก public_html)
+- ตรวจหลัง deploy: wp-cron.php ตอบ 200, หน้าแรกมี og/WebSite, บทความมี description 1 แท็ก (ไม่ซ้ำกับของ AI Writer) + og:image ขนาดจริง + NewsArticle/BreadcrumbList/Organization,
+  wp-sitemap.xml เหลือ posts/pages/category และมี lastmod
+- tag seo-v1.0.0 push ไม่ผ่าน (proxy ปฏิเสธ) ต้องสร้างเองใน GitHub ที่ commit 062c93c
+- ย้อนกลับ: ลบ mu-plugins/mz-seo.php และนำไฟล์สำรองกลับไปเป็น mu-plugins/mz-control-panel.php

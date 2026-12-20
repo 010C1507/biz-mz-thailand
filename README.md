@@ -16,7 +16,7 @@ Server path: `public_html/wp-content/mu-plugins/<file>`. WordPress loads these a
 |---|---|---|---|---|
 | `mz-banners.php` | 1.1.0 | Simple banner manager on top of Advanced Ads (top slider, under-slider banner, home middle, sidebar, before footer) | แบนเนอร์ | [docs/banner-manager.md](docs/banner-manager.md) |
 | `mz-banner-stats.php` | 1.0.0 | Banner views/clicks (table `wp_mzb_stats`, REST `POST /wp-json/mzb/v1/t`), reports, CSV | แบนเนอร์ > สถิติ | [docs/banner-stats.md](docs/banner-stats.md) |
-| `mz-home-sections.php` | 1.2.0 | On/off switches and link editor for the YouTube and Facebook home sections | ส่วนหน้าแรก | [docs/home-sections.md](docs/home-sections.md) |
+| `mz-home-sections.php` | 1.3.0 | On/off switches and link editor for the YouTube and Facebook home sections | ส่วนหน้าแรก | [docs/home-sections.md](docs/home-sections.md) |
 | `mz-youtube.php` | — | `[mz_youtube]` shortcode: latest videos from a channel via RSS (no API key) | — | [docs/youtube-feed.md](docs/youtube-feed.md) |
 | `mz-excerpt.php` | 1.0.0 | Thai-friendly excerpts (350 chars) and "อ่านต่อ" links on the home page | — | [docs/article-preview.md](docs/article-preview.md) |
 | `mz-ai-writer.php` | 1.1.1 | AI article writer (Claude for text, Gemini or Unsplash for images), monthly limit | AI เขียนบทความ | [docs/ai-writer.md](docs/ai-writer.md) |

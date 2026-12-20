@@ -20,6 +20,7 @@ Server path: `public_html/wp-content/mu-plugins/<file>`. WordPress loads these a
 | `mz-home-sections.php` | 1.3.0 | On/off switches and link editor for the YouTube and Facebook home sections | ส่วนหน้าแรก | [docs/home-sections.md](docs/home-sections.md) |
 | `mz-youtube.php` | — | `[mz_youtube]` shortcode: latest videos from a channel via RSS (no API key) | — | [docs/youtube-feed.md](docs/youtube-feed.md) |
 | `mz-excerpt.php` | 1.0.0 | Thai-friendly excerpts (350 chars) and "อ่านต่อ" links on the home page | — | [docs/article-preview.md](docs/article-preview.md) |
+| `mz-background.php` | 1.0.0 | Premium textured site background (carbon twill + fine grain + soft red/orange brand light) for light and dark mode | — | [docs/premium-bg.md](docs/premium-bg.md) |
 | `mz-ai-writer.php` | 1.1.1 | AI article writer (Claude for text, Gemini or Unsplash for images), monthly limit | AI เขียนบทความ | [docs/ai-writer.md](docs/ai-writer.md) |
 | `mz-line-oa.php` | 1.0.0 | Sends new posts to the site's LINE Official Account as Flex cards (auto, manual or off) | Package Control > LINE OA | [docs/line-oa.md](docs/line-oa.md) |
 | `mz-site-lock.php` | — | Admin-bar toggle for the password lock (HTTP Basic Auth block in `.htaccess`) | เครื่องมือ > ล็อกเว็บ | [docs/site-lock.md](docs/site-lock.md) |

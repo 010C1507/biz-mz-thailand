@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: MZ Package Control (All-in-one)
- * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้), สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.1.0
+ * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้) ข่าวต่างประเทศ เทรนด์วันนี้, สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
+ * Version: 1.2.0
  *
  * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
@@ -10,6 +10,7 @@
  *   สถิติแบนเนอร์        -> option mzb_stats_enabled ผ่าน MZ_Banner_Stats::set_mode() (เหมือนหน้า แบนเนอร์ > สถิติ)
  *   LINE OA              -> option mz_line_oa['mode'] ผ่าน MZ_Line_OA::set_mode() (เหมือนหน้า Package Control > LINE OA)
  *   AI เขียนบทความ       -> option mz_control_ai ของไฟล์นี้: 'all' (ทุกคนที่เขียนบทความได้) / 'admin' (เฉพาะผู้ดูแลเว็บ) / 'off'
+ *   AI ข่าวต่างประเทศ / เทรนด์วันนี้ -> option mz_ai_writer['foreign_news'] / ['trends'] ผ่าน MZ_AI_Writer::set_feature() (เหมือนหน้าตั้งค่า AI)
  *     ผู้ที่ไม่มีสิทธิ์จะไม่เห็นเมนู เปิด URL ตรงไม่ได้ และเรียก AJAX ไม่ได้ (บทความ/รูปที่สร้างไปแล้วยังอยู่ครบ)
  * ประวัติการเปลี่ยน 20 ครั้งล่าสุด: option mz_control_log
  * ถอนการติดตั้ง: ลบไฟล์นี้ ทุกแพ็กเกจทำงานตามค่าล่าสุด ยกเว้น AI เขียนบทความกลับเป็นแบบเดิม (ทุกคนที่เขียนบทความได้)
@@ -75,6 +76,31 @@ final class MZ_Control_Panel {
 				'manage'  => 'admin.php?page=mz-ai-writer-settings',
 				'manage_label' => 'ตั้งค่า AI / API key',
 			),
+			'ai_foreign'   => array(
+				'title'   => 'AI: ข่าวต่างประเทศเป็นไทย',
+				'icon'    => 'dashicons-translation',
+				'desc'    => 'วางลิงก์ข่าวรถจากเว็บต่างประเทศ ให้ AI เรียบเรียงเป็นบทความไทยพร้อมที่มา (นับเครดิตเหมือนบทความปกติ)',
+				'choices' => array(
+					'1' => array( 'เปิด', 'มีโหมด "ข่าวจากลิงก์" ในหน้า AI เขียนบทความ' ),
+					'0' => array( 'ปิด', 'ซ่อนโหมดนี้' ),
+				),
+				'ready'   => class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'set_feature' ),
+				'manage'  => 'admin.php?page=mz-ai-writer',
+				'manage_label' => 'เปิดหน้า AI เขียนบทความ',
+			),
+			'ai_trends'    => array(
+				'title'   => 'AI: เทรนด์วันนี้',
+				'icon'    => 'dashicons-chart-line',
+				'desc'    => 'สรุปเรื่องรถที่คนสนใจจาก Google Trends, Google News และเว็บข่าวรถ แล้วเสนอหัวข้อที่ควรเขียน (ไม่นับเครดิตบทความ)',
+				'choices' => array(
+					'auto'   => array( 'อัตโนมัติทุกเช้า', 'อัปเดตเอง 06:00 และกดรีเฟรชได้' ),
+					'manual' => array( 'กดดึงเอง', 'อัปเดตเมื่อกดปุ่มเท่านั้น' ),
+					'off'    => array( 'ปิด', 'ซ่อนกล่องเทรนด์' ),
+				),
+				'ready'   => class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'set_feature' ),
+				'manage'  => 'admin.php?page=mz-ai-writer-settings',
+				'manage_label' => 'ตั้งค่าโมเดล / แหล่งเทรนด์',
+			),
 			'banner_stats' => array(
 				'title'   => 'สถิติแบนเนอร์',
 				'icon'    => 'dashicons-chart-bar',
@@ -112,6 +138,10 @@ final class MZ_Control_Panel {
 				return class_exists( 'MZ_Home_Sections' ) ? ( MZ_Home_Sections::is_on( $key ) ? '1' : '0' ) : null;
 			case 'ai_writer':
 				return self::ai_level();
+			case 'ai_foreign':
+				return class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'feature' ) ? MZ_AI_Writer::feature( 'foreign_news' ) : null;
+			case 'ai_trends':
+				return class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'feature' ) ? MZ_AI_Writer::feature( 'trends' ) : null;
 			case 'banner_stats':
 				return class_exists( 'MZ_Banner_Stats' ) ? MZ_Banner_Stats::mode() : null;
 			case 'line_oa':
@@ -151,7 +181,7 @@ final class MZ_Control_Panel {
 		foreach ( array( 'mz_ai_settings' => 'save_settings', 'mz_ai_reset_usage' => 'reset_usage' ) as $action => $fn ) {
 			remove_action( 'admin_post_' . $action, array( $c, $fn ) );
 		}
-		foreach ( array( 'mz_ai_write' => 'ajax_write', 'mz_ai_image' => 'ajax_image', 'mz_ai_create' => 'ajax_create', 'mz_ai_test' => 'ajax_test' ) as $action => $fn ) {
+		foreach ( array( 'mz_ai_write' => 'ajax_write', 'mz_ai_image' => 'ajax_image', 'mz_ai_create' => 'ajax_create', 'mz_ai_test' => 'ajax_test', 'mz_ai_fetch' => 'ajax_fetch', 'mz_ai_trends' => 'ajax_trends' ) as $action => $fn ) {
 			remove_action( 'wp_ajax_' . $action, array( $c, $fn ) );
 			add_action( 'wp_ajax_' . $action, array( __CLASS__, 'ai_denied' ) );
 		}
@@ -185,6 +215,12 @@ final class MZ_Control_Panel {
 					break;
 				case 'ai_writer':
 					update_option( self::AI_OPT, $val, true );
+					break;
+				case 'ai_foreign':
+					MZ_AI_Writer::set_feature( 'foreign_news', $val );
+					break;
+				case 'ai_trends':
+					MZ_AI_Writer::set_feature( 'trends', $val );
 					break;
 				case 'banner_stats':
 					MZ_Banner_Stats::set_mode( $val ); // สร้างตาราง + ล้างแคชเองเมื่อจำเป็น.

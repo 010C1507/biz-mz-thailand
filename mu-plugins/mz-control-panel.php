@@ -93,8 +93,8 @@ final class MZ_Control_Panel {
 				'icon'    => 'dashicons-chart-line',
 				'desc'    => 'สรุปเรื่องรถที่คนสนใจจาก Google Trends, Google News และเว็บข่าวรถ แล้วเสนอหัวข้อที่ควรเขียน (ไม่นับเครดิตบทความ)',
 				'choices' => array(
-					'auto'   => array( 'อัตโนมัติทุกเช้า', 'อัปเดตเอง 06:00 และกดรีเฟรชได้' ),
-					'manual' => array( 'กดดึงเอง', 'อัปเดตเมื่อกดปุ่มเท่านั้น' ),
+					'auto'   => array( 'อัตโนมัติทุกเช้า', 'อัปเดตเอง 06:00 วันละครั้ง' ),
+					'manual' => array( 'กดดึงเอง', 'กดปุ่มได้วันละ 1 ครั้ง' ),
 					'off'    => array( 'ปิด', 'ซ่อนกล่องเทรนด์' ),
 				),
 				'ready'   => class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'set_feature' ),

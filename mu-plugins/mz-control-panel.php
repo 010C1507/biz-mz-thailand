@@ -1,10 +1,10 @@
 <?php
 /**
- * Plugin Name: MZ แผงควบคุม (All-in-one)
+ * Plugin Name: MZ Package Control (All-in-one)
  * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้), สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.0.0
+ * Version: 1.0.1
  *
- * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "แผงควบคุม" (เฉพาะ Administrator)
+ * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
  *   YouTube / Facebook  -> option mz_home_sections (เหมือนเมนู "ส่วนหน้าแรก")
  *   สถิติแบนเนอร์        -> option mzb_stats_enabled ผ่าน MZ_Banner_Stats::set_mode() (เหมือนหน้า แบนเนอร์ > สถิติ)
@@ -142,7 +142,7 @@ final class MZ_Control_Panel {
 	}
 
 	public static function ai_denied() {
-		wp_send_json_error( array( 'message' => 'AI เขียนบทความถูกปิดหรือจำกัดสิทธิ์โดยผู้ดูแลเว็บ (เมนู แผงควบคุม)' ), 403 );
+		wp_send_json_error( array( 'message' => 'AI เขียนบทความถูกปิดหรือจำกัดสิทธิ์โดยผู้ดูแลเว็บ (เมนู Package Control)' ), 403 );
 	}
 
 	/* ------------------------------------------------------------ บันทึก */
@@ -191,10 +191,10 @@ final class MZ_Control_Panel {
 		exit;
 	}
 
-	/* ------------------------------------------------------------ หน้าแผงควบคุม */
+	/* ------------------------------------------------------------ หน้า Package Control */
 
 	public static function menu() {
-		add_menu_page( 'แผงควบคุม MZ', 'แผงควบคุม', self::CAP, self::SLUG, array( __CLASS__, 'render' ), 'dashicons-dashboard', 2 );
+		add_menu_page( 'Package Control', 'Package Control', self::CAP, self::SLUG, array( __CLASS__, 'render' ), 'dashicons-screenoptions', 2 );
 	}
 
 	private static function choice_label( $key, $val ) {
@@ -232,7 +232,7 @@ final class MZ_Control_Panel {
 		$pkgs = self::packages();
 		$done = isset( $_GET['mzc'] ) ? sanitize_key( wp_unslash( $_GET['mzc'] ) ) : '';
 		self::styles();
-		echo '<div class="wrap mzc"><h1>แผงควบคุม</h1>';
+		echo '<div class="wrap mzc"><h1>Package Control</h1>';
 		echo '<p class="mzc-lead">เปิด/ปิดแพ็กเกจของเว็บ และกำหนดว่าใครใช้ได้ ในหน้าเดียว กดตัวเลือกแล้วบันทึกทันที หน้าเว็บอัปเดตภายในไม่กี่วินาที</p>';
 		if ( 'bad' === $done ) {
 			echo '<div class="notice notice-error is-dismissible"><p>บันทึกไม่สำเร็จ: ตัวเลือกไม่ถูกต้อง หรือปลั๊กอินนั้นไม่ได้ติดตั้ง</p></div>';

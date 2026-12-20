@@ -16,3 +16,9 @@
 - ภาพ: docs/img/premium-bg/ (compare-light, compare-dark = ก่อน|หลัง, after-mobile = สว่าง|มืด, after-desktop-light/dark)
 - ทดสอบ (20 ธ.ค. 2026): ใส่ CSS นี้บนหน้าเว็บจริงผ่าน Chromium ที่ 1440px และ 390px ทั้งสองโหมด หน้าแรกและหน้าบทความ
   พื้นหลังอยู่หลังรูป/การ์ด/ป๊อปอัปคุกกี้ ไม่บังเนื้อหา
+
+## Deploy 20 ธ.ค. 2026 21:5x น.
+- merge PR #10 (merge commit fd908c3) แล้วอัปโหลด mz-background.php 1.0.0 ไป wp-content/mu-plugins/ (ไฟล์ใหม่ ไม่มีของเดิมให้สำรอง) ขนาด 4,801 ไบต์ตรงกับใน repo ล้างแคช Hostinger
+- ตรวจหลัง deploy: หน้าแรกมี `<style id="mz-premium-bg">` และ body::before/::after เป็น position:fixed ทั้งโหมดสว่าง มืด และมือถือ ป๊อปอัปคุกกี้ยังอยู่ด้านบน
+- tag premium-bg-v1.0.0 push ไม่ผ่าน (proxy ปฏิเสธ) ต้องสร้างเองใน GitHub ที่ commit fd908c3
+- ย้อนกลับ: ลบ mu-plugins/mz-background.php

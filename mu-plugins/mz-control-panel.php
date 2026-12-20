@@ -2,12 +2,13 @@
 /**
  * Plugin Name: MZ Package Control (All-in-one)
  * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้), สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.0.1
+ * Version: 1.1.0
  *
  * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
  *   YouTube / Facebook  -> option mz_home_sections (เหมือนเมนู "ส่วนหน้าแรก")
  *   สถิติแบนเนอร์        -> option mzb_stats_enabled ผ่าน MZ_Banner_Stats::set_mode() (เหมือนหน้า แบนเนอร์ > สถิติ)
+ *   LINE OA              -> option mz_line_oa['mode'] ผ่าน MZ_Line_OA::set_mode() (เหมือนหน้า Package Control > LINE OA)
  *   AI เขียนบทความ       -> option mz_control_ai ของไฟล์นี้: 'all' (ทุกคนที่เขียนบทความได้) / 'admin' (เฉพาะผู้ดูแลเว็บ) / 'off'
  *     ผู้ที่ไม่มีสิทธิ์จะไม่เห็นเมนู เปิด URL ตรงไม่ได้ และเรียก AJAX ไม่ได้ (บทความ/รูปที่สร้างไปแล้วยังอยู่ครบ)
  * ประวัติการเปลี่ยน 20 ครั้งล่าสุด: option mz_control_log
@@ -87,6 +88,19 @@ final class MZ_Control_Panel {
 				'manage'  => 'admin.php?page=mz-banner-stats',
 				'manage_label' => 'ดูรายงานสถิติ',
 			),
+			'line_oa'      => array(
+				'title'   => 'แจ้งเตือนบทความใหม่ทาง LINE OA',
+				'icon'    => 'dashicons-megaphone',
+				'desc'    => 'ส่งบทความใหม่ให้ผู้ติดตาม LINE OA ของเว็บเป็นการ์ดพร้อมภาพปก (ค่าข้อความตามแพ็กเกจ LINE OA)',
+				'choices' => array(
+					'auto'   => array( 'อัตโนมัติ', 'เผยแพร่แล้วส่งเองภายในไม่กี่นาที' ),
+					'manual' => array( 'กดส่งเอง', 'มีปุ่มส่งในหน้าแก้ไขบทความ' ),
+					'off'    => array( 'ปิด', 'ไม่ส่ง ตั้งค่า LINE ยังอยู่' ),
+				),
+				'ready'   => class_exists( 'MZ_Line_OA' ),
+				'manage'  => 'admin.php?page=mz-line-oa',
+				'manage_label' => 'ตั้งค่า LINE OA / ส่งทดสอบ',
+			),
 		);
 	}
 
@@ -100,6 +114,8 @@ final class MZ_Control_Panel {
 				return self::ai_level();
 			case 'banner_stats':
 				return class_exists( 'MZ_Banner_Stats' ) ? MZ_Banner_Stats::mode() : null;
+			case 'line_oa':
+				return class_exists( 'MZ_Line_OA' ) ? MZ_Line_OA::mode() : null;
 		}
 		return null;
 	}
@@ -173,6 +189,9 @@ final class MZ_Control_Panel {
 				case 'banner_stats':
 					MZ_Banner_Stats::set_mode( $val ); // สร้างตาราง + ล้างแคชเองเมื่อจำเป็น.
 					break;
+				case 'line_oa':
+					MZ_Line_OA::set_mode( $val );
+					break;
 			}
 			self::log( $key, $was, $val );
 		}
@@ -207,7 +226,7 @@ final class MZ_Control_Panel {
 		if ( in_array( $val, array( '0', 'off' ), true ) ) {
 			return 'off';
 		}
-		if ( in_array( $val, array( 'admin', 'hidden' ), true ) ) {
+		if ( in_array( $val, array( 'admin', 'hidden', 'manual' ), true ) ) {
 			return 'limited';
 		}
 		return 'on';
@@ -218,6 +237,9 @@ final class MZ_Control_Panel {
 		if ( 'ai_writer' === $key && class_exists( 'MZ_AI_Writer' ) && is_callable( array( 'MZ_AI_Writer', 'usage' ) ) ) {
 			$u = MZ_AI_Writer::usage();
 			return 'เดือนนี้ใช้ไป ' . number_format_i18n( $u['used'] ) . ( $u['limit'] > 0 ? ' / ' . number_format_i18n( $u['limit'] ) . ' บทความ' : ' บทความ (ไม่จำกัด)' );
+		}
+		if ( 'line_oa' === $key && class_exists( 'MZ_Line_OA' ) ) {
+			return MZ_Line_OA::summary();
 		}
 		if ( 'facebook' === $key && class_exists( 'MZ_Home_Sections' ) && is_callable( array( 'MZ_Home_Sections', 'fb_mode' ) ) ) {
 			return 'แหล่งโพสต์: ' . ( 'embed' === MZ_Home_Sections::fb_mode() ? 'กล่องโพสต์ของ Facebook (ไม่ต้องเชื่อมบัญชี)' : 'ปลั๊กอิน Facebook Feed' );

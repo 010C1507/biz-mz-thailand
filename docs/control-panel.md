@@ -26,3 +26,6 @@
 ## v1.0.1 (20 ธ.ค. 2026)
 - เปลี่ยนชื่อเมนูและหัวหน้าเป็น "Package Control" (เดิม "แผงควบคุม" ซ้ำกับเมนูของ WordPress) และไอคอนเป็น dashicons-screenoptions ไม่ให้ซ้ำกับ Dashboard
 - URL เดิม admin.php?page=mz-control ไม่เปลี่ยน ค่าที่ตั้งไว้ไม่เปลี่ยน
+
+## v1.1.0 (20 ธ.ค. 2026)
+- เพิ่มการ์ด "แจ้งเตือนบทความใหม่ทาง LINE OA" (อัตโนมัติ / กดส่งเอง / ปิด) อ่าน/เขียนผ่าน MZ_Line_OA::mode() / set_mode() ดู [line-oa.md](line-oa.md)

@@ -1,0 +1,14 @@
+# Never commit server secrets
+wp-config.php
+.htaccess
+.htpasswd
+.env
+*.env
+*.sql
+*.sql.gz
+cj.txt
+nonce.txt
+# Local junk
+__pycache__/
+*.pyc
+.DS_Store

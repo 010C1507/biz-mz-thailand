@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ สถิติแบนเนอร์ (option เสริม)
  * Description: นับยอดเห็นและยอดคลิกของแบนเนอร์ Advanced Ads รายวัน คิด CTR ดูกราฟ/ตาราง เลือกช่วงวันที่ และ Export CSV ได้ เปิด/ปิดได้โดยผู้ดูแลเว็บ
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * วางไว้ใน wp-content/mu-plugins/ ทำงานคู่กับ mz-banners.php (เมนู แบนเนอร์ > สถิติ)
  * เปิด/ปิด: แบนเนอร์ > สถิติ (เฉพาะผู้ดูแลเว็บ) 3 โหมด: ปิด / เก็บข้อมูลแต่ซ่อนจากลูกค้า / เปิดให้ลูกค้าเห็น
@@ -208,8 +208,17 @@ final class MZ_Banner_Stats {
 		if ( ! current_user_can( self::ADMIN_CAP ) || ! check_admin_referer( 'mzb_stats_toggle' ) ) {
 			wp_die( 'ไม่มีสิทธิ์ทำรายการนี้' );
 		}
-		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '0';
-		$mode = in_array( $mode, array( '0', 'hidden', '1' ), true ) ? $mode : '0';
+		$mode = self::set_mode( isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '0' );
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&mzs=' . ( '0' === $mode ? 'off' : ( 'hidden' === $mode ? 'hidden' : 'on' ) ) ) );
+		exit;
+	}
+
+	/**
+	 * ตั้งโหมด ('0' / 'hidden' / '1') สร้างตารางถ้ายังไม่มี และล้างแคชเมื่อเริ่ม/หยุดนับ.
+	 * ใช้ทั้งปุ่มในหน้าสถิติและแผงควบคุม (mz-control-panel.php). ผู้เรียกต้องเช็กสิทธิ์เอง. คืนค่าโหมดที่ตั้ง.
+	 */
+	public static function set_mode( $mode ) {
+		$mode = in_array( (string) $mode, array( '0', 'hidden', '1' ), true ) ? (string) $mode : '0';
 		if ( '0' !== $mode && get_option( self::DB_OPT ) !== self::DB_VER ) {
 			self::install();
 		}
@@ -218,8 +227,7 @@ final class MZ_Banner_Stats {
 		if ( $was !== ( '0' !== $mode ) ) {
 			do_action( 'litespeed_purge_all' ); // หน้าเว็บที่แคชไว้ต้องสร้างใหม่ ให้มี/ไม่มีสคริปต์นับ.
 		}
-		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&mzs=' . ( '0' === $mode ? 'off' : ( 'hidden' === $mode ? 'hidden' : 'on' ) ) ) );
-		exit;
+		return $mode;
 	}
 
 	/** ช่วงวันที่จาก ?from=&to= (ค่าเริ่มต้น 30 วันล่าสุด). */

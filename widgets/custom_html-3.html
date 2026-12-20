@@ -1,0 +1,28 @@
+<section class="mz-video" id="mz-video" aria-label="วิดีโอล่าสุด">
+  <div class="mz-video__head"><h2 class="mz-video__title"><span>▶</span> วิดีโอล่าสุด</h2><a class="mz-video__all" href="/category/gallery/">ดูวิดีโอทั้งหมด ›</a></div>
+  <div class="mz-video__grid">
+    <div class="mz-video__main"><div class="mz-video__player"></div><a class="mz-video__caption" href="#"></a></div>
+    <ul class="mz-video__list"></ul>
+  </div>
+</section>
+<script>
+(function(){
+  var root=document.getElementById('mz-video'); if(!root) return;
+  var api='/wp-json/wp/v2/posts?categories=8&per_page=6&_fields=id,title,link,content,featured_media&_embed=wp:featuredmedia';
+  function ytId(html){var m=html.match(/youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})/)||html.match(/youtu(?:\.be\/|be\.com\/watch\?v=)([A-Za-z0-9_-]{11})/);return m?m[1]:null;}
+  function esc(s){var d=document.createElement('div');d.innerHTML=s;return d.textContent;}
+  fetch(api).then(function(r){return r.json();}).then(function(posts){
+    var vids=posts.map(function(p){var id=ytId(p.content.rendered);if(!id)return null;var img='https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';try{img=p._embedded['wp:featuredmedia'][0].media_details.sizes.medium.source_url;}catch(e){}return {id:id,title:esc(p.title.rendered),link:p.link,img:img};}).filter(Boolean);
+    if(!vids.length){root.style.display='none';return;}
+    var player=root.querySelector('.mz-video__player'),cap=root.querySelector('.mz-video__caption'),list=root.querySelector('.mz-video__list');
+    function show(v,autoplay){player.innerHTML='<div class="mz-video__poster" style="background-image:url(https://i.ytimg.com/vi/'+v.id+'/maxresdefault.jpg)"><button type="button" aria-label="เล่นวิดีโอ"><span></span></button></div>';
+      var start=function(){player.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+v.id+'?autoplay=1&rel=0" title="'+v.title.replace(/"/g,'&quot;')+'" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';};
+      if(autoplay)start();else player.querySelector('button').addEventListener('click',start);
+      cap.textContent=v.title;cap.href=v.link;
+      list.querySelectorAll('li').forEach(function(li){li.classList.toggle('is-active',li.dataset.id===v.id);});}
+    list.innerHTML=vids.map(function(v){return '<li data-id="'+v.id+'"><button type="button"><span class="mz-video__thumb" style="background-image:url('+v.img+')"><i></i></span><span class="mz-video__t">'+v.title.replace(/</g,'&lt;')+'</span></button></li>';}).join('');
+    list.querySelectorAll('li').forEach(function(li,i){li.querySelector('button').addEventListener('click',function(){show(vids[i],true);});});
+    show(vids[0],false);
+  }).catch(function(){root.style.display='none';});
+})();
+</script>

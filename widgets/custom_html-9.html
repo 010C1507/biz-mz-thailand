@@ -1,0 +1,10 @@
+<div class="mz-latest" id="mz-latest"><h2 class="cm-widget-title"><span>ข่าวล่าสุด</span></h2><div class="mz-latest__grid"></div><a class="mz-latest__more" href="/all-news/">ดูข่าวทั้งหมด ›</a></div>
+<script>
+(function(){var el=document.getElementById('mz-latest');if(!el)return;
+fetch('/wp-json/wp/v2/posts?per_page=6&_embed=wp:featuredmedia,wp:term&_fields=title,link,date,excerpt,_links,_embedded').then(function(r){return r.json()}).then(function(ps){
+ var d=document.createElement('div');el.querySelector('.mz-latest__grid').innerHTML=ps.map(function(p){d.innerHTML=p.title.rendered;var t=d.textContent.replace(/</g,'&lt;');d.innerHTML=p.excerpt.rendered;var ex=d.textContent.trim().slice(0,110).replace(/</g,'&lt;');var img='',cat='',cl='';
+ try{var m=p._embedded['wp:featuredmedia'][0];img=(m.media_details.sizes.medium_large||m.media_details.sizes.medium).source_url}catch(e){}
+ try{var c=p._embedded['wp:term'][0][0];cat=c.name;cl=c.link}catch(e){}
+ var dt=new Date(p.date).toLocaleDateString('th-TH',{day:'numeric',month:'long',year:'numeric'});
+ return '<article class="mz-latest__item"><a class="mz-latest__img" href="'+p.link+'" style="background-image:url('+img+')"></a><div><div class="cm-post-categories"><a href="'+cl+'">'+cat+'</a></div><h3><a href="'+p.link+'">'+t+'</a></h3><p>'+ex+'</p><time>'+dt+'</time></div></article>'}).join('');});})();
+</script>

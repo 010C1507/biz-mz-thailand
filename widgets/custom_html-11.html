@@ -1,0 +1,46 @@
+<style>
+/* === MZ YouTube feed (RSS, mu-plugins/mz-youtube.php) === */
+.mz-ytfeed{margin:8px 0 28px}
+.mz-ytfeed:not(:has(.mz-ytfeed__item)){display:none}
+.mz-ytfeed__head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mz-ytfeed__head .cm-widget-title{flex:1;margin-bottom:14px}
+.mz-ytfeed__head .cm-widget-title i{color:#ff0033;margin-right:4px}
+.mz-ytfeed__all{flex:none;margin-bottom:14px;font:600 14px/1 'Prompt',sans-serif;color:var(--mz-accent)!important;text-decoration:none!important}
+.mz-ytfeed__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.mz-ytfeed__item{display:flex;flex-direction:column;background:var(--mz-surface);border:1px solid var(--mz-border);border-radius:14px;box-shadow:var(--mz-shadow);overflow:hidden;transition:transform .3s,box-shadow .3s;margin:0}
+.mz-ytfeed__item:hover{transform:translateY(-3px);box-shadow:var(--mz-shadow-hover)}
+.mz-ytfeed__item.is-first{grid-column:span 2;grid-row:span 2}
+.mz-ytfeed__thumb,.mz-ytfeed__frame{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;margin:0;border:0;border-radius:0;background:#000;cursor:pointer;overflow:hidden}
+.mz-ytfeed__item.is-first .mz-ytfeed__thumb,.mz-ytfeed__item.is-first .mz-ytfeed__frame{flex:1;min-height:0;aspect-ratio:auto}
+.mz-ytfeed__thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .4s,opacity .3s}
+.mz-ytfeed__thumb:hover img{transform:scale(1.04);opacity:.9}
+.mz-ytfeed__play{position:absolute;left:50%;top:50%;width:56px;height:40px;margin:-20px 0 0 -28px;border-radius:12px;background:rgba(15,15,15,.75);transition:background .2s}
+.mz-ytfeed__play:after{content:"";position:absolute;left:22px;top:11px;border-style:solid;border-width:9px 0 9px 15px;border-color:transparent transparent transparent #fff}
+.mz-ytfeed__thumb:hover .mz-ytfeed__play,.mz-ytfeed__thumb:focus-visible .mz-ytfeed__play{background:#ff0033}
+.mz-ytfeed__item.is-first .mz-ytfeed__play{transform:scale(1.35)}
+.mz-ytfeed__body{padding:12px 14px 14px}
+.mz-ytfeed__t{margin:0 0 6px!important;padding:0!important;font:600 15px/1.45 'Prompt',sans-serif!important;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mz-ytfeed__item.is-first .mz-ytfeed__t{font-size:19px!important}
+.mz-ytfeed__t a{color:var(--mz-text)!important;text-decoration:none!important}
+.mz-ytfeed__t a:hover{color:var(--mz-accent)!important}
+.mz-ytfeed__meta{margin:0!important;color:var(--mz-muted);font:400 12.5px/1.4 'Sarabun','Prompt',sans-serif}
+@media (max-width:1024px){.mz-ytfeed__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mz-ytfeed__item.is-first{grid-row:auto}.mz-ytfeed__item.is-first .mz-ytfeed__thumb,.mz-ytfeed__item.is-first .mz-ytfeed__frame{aspect-ratio:16/9;flex:none}}
+@media (max-width:600px){
+.mz-ytfeed__grid{grid-template-columns:1fr;gap:12px}
+.mz-ytfeed__item.is-first{grid-column:auto}
+.mz-ytfeed__item:not(.is-first){flex-direction:row;align-items:stretch}
+.mz-ytfeed__item:not(.is-first) .mz-ytfeed__thumb,.mz-ytfeed__item:not(.is-first) .mz-ytfeed__frame{width:42%;flex:none}
+.mz-ytfeed__item:not(.is-first) .mz-ytfeed__body{padding:8px 10px}
+.mz-ytfeed__item:not(.is-first) .mz-ytfeed__t{font-size:14px!important}
+.mz-ytfeed__item:not(.is-first) .mz-ytfeed__play{transform:scale(.75)}
+.mz-ytfeed__item:nth-child(n+5){display:none}
+.mz-ytfeed__item.is-first .mz-ytfeed__t{font-size:17px!important}
+}
+</style>
+<section class="mz-ytfeed" id="mz-ytfeed" aria-label="วิดีโอล่าสุดจาก YouTube">
+  <div class="mz-ytfeed__head">
+    <h2 class="cm-widget-title"><span><i class="fa-brands fa-youtube" aria-hidden="true"></i> วิดีโอล่าสุดจาก YouTube</span></h2>
+    <a class="mz-ytfeed__all" href="https://www.youtube.com/@evgirlsth" target="_blank" rel="noopener">ไปที่ช่อง ›</a>
+  </div>
+  [mz_youtube handle="evgirlsth" count="6" shorts="yes"]
+</section>

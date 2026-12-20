@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ AI เขียนบทความ
  * Description: แอดมินพิมพ์เนื้อหาย่อ ๆ แล้วให้ Claude เรียบเรียงเป็นบทความเต็ม พร้อมภาพประกอบจาก Gemini หรือ Unsplash แล้วบันทึกเป็นฉบับร่างหรือเผยแพร่ทันที
- * Version: 1.2.0
+ * Version: 1.2.1
  *
  * วางไว้ใน wp-content/mu-plugins/
  * เมนู: wp-admin > "AI เขียนบทความ" (เขียน) และ "AI เขียนบทความ > ตั้งค่า" (ใส่ API key เฉพาะผู้ดูแล)
@@ -11,7 +11,7 @@
  * เรียก API ด้วย HTTP ตรง (wp_remote_post) เพราะโฮสต์นี้ติดตั้ง composer/SDK ไม่ได้
  * ข่าวจากลิงก์ (1.2.0): วางลิงก์ข่าวต่างประเทศ เซิร์ฟเวอร์ดึงเนื้อข่าว (wp_safe_remote_get) แล้ว Claude เรียบเรียงใหม่เป็นไทย ใส่ "ที่มา" ท้ายบทความ
  * เทรนด์วันนี้ (1.2.0): ดึง RSS ฟรี (Google Trends ไทย, Google News, เว็บข่าวรถ) ให้ Claude เสนอหัวข้อ เก็บใน option mz_ai_trends
- *   รันเองทุกเช้า 06:00 (wp-cron mz_ai_trends_daily) เมื่อตั้งเป็นอัตโนมัติ กดรีเฟรชเองได้ทุก 15 นาที ไม่นับเครดิตบทความ
+ *   รันเองทุกเช้า 06:00 (wp-cron mz_ai_trends_daily) เมื่อตั้งเป็นอัตโนมัติ ดึงได้วันละ 1 ครั้ง (นับตามวันของเว็บ) ไม่นับเครดิตบทความ
  * โควตา: นับ 1 ครั้งต่อบทความที่ Claude เขียนสำเร็จ เก็บใน option mz_ai_writer_usage จำกัดตาม monthly_limit (0 = ไม่จำกัด)
  * ถอนการติดตั้ง: ลบไฟล์นี้ บทความและรูปที่สร้างไปแล้วยังอยู่ครบ แล้วลบ option mz_ai_writer และ mz_ai_writer_usage ได้ถ้าต้องการ
  */
@@ -30,7 +30,6 @@ final class MZ_AI_Writer {
 	const USAGE    = 'mz_ai_writer_usage'; // array( 'month' => 'Y-m', 'count' => n, 'log' => array(...) ).
 	const TRENDS   = 'mz_ai_trends';       // ผลเทรนด์ล่าสุด: t, summary, topics, model, sources.
 	const CRON     = 'mz_ai_trends_daily';
-	const TRENDS_COOLDOWN = 900;           // กดรีเฟรชเทรนด์ได้ทุก 15 นาที (กันค่า API บานปลาย).
 	const SOURCE_MAX = 20000;              // ความยาวเนื้อข่าวต้นฉบับสูงสุดที่ส่งให้ Claude (ตัวอักษร).
 
 	public static function claude_models() {
@@ -360,10 +359,10 @@ final class MZ_AI_Writer {
 					<tr>
 						<th scope="row">เทรนด์วันนี้</th>
 						<td>
-							<label><input type="radio" name="trends" value="auto" <?php checked( self::feature( 'trends' ), 'auto' ); ?>> อัตโนมัติทุกเช้า 06:00 และกดรีเฟรชเองได้</label><br>
+							<label><input type="radio" name="trends" value="auto" <?php checked( self::feature( 'trends' ), 'auto' ); ?>> อัตโนมัติทุกเช้า 06:00</label><br>
 							<label><input type="radio" name="trends" value="manual" <?php checked( self::feature( 'trends' ), 'manual' ); ?>> กดดึงเองเมื่อต้องการ</label><br>
 							<label><input type="radio" name="trends" value="off" <?php checked( self::feature( 'trends' ), 'off' ); ?>> ปิด</label>
-							<p class="description">ไม่นับเครดิตบทความ กดรีเฟรชได้ทุก 15 นาที</p>
+							<p class="description">ดึงได้วันละ 1 ครั้ง (ถ้าตั้งอัตโนมัติ รอบ 06:00 นับเป็นครั้งของวันนั้น) ไม่นับเครดิตบทความ</p>
 						</td>
 					</tr>
 					<tr>
@@ -804,6 +803,7 @@ final class MZ_AI_Writer {
 					return;
 				}
 				meta.textContent = 'อัปเดต ' + d.when + (d.feeds ? ' · จาก ' + d.feeds : '');
+				setTrendsBtn(d.today);
 				sum.textContent = d.summary || '';
 				if (!d.topics.length) { list.appendChild(el('p', { 'class': 'mzai-empty' }, 'วันนี้ยังไม่พบเรื่องรถที่น่าเขียน ลองใหม่ภายหลัง')); }
 				d.topics.forEach(function (tp) {
@@ -826,16 +826,23 @@ final class MZ_AI_Writer {
 					list.appendChild(c);
 				});
 			}
+			var tBtn = document.getElementById('mzai-trends-btn');
+			var tBtnLabel = tBtn ? tBtn.textContent : '';
+			var tBtnUsable = tBtn ? !tBtn.disabled : false; // ปิดไว้ตั้งแต่ต้นถ้ายังไม่มี key.
+			function setTrendsBtn(doneToday) {
+				if (!tBtn) { return; }
+				tBtn.disabled = !tBtnUsable || !!doneToday;
+				tBtn.textContent = doneToday ? 'วันนี้ดึงแล้ว (วันละ 1 ครั้ง)' : tBtnLabel;
+			}
 			if (tBox) {
 				renderTrends(TRENDS);
-				var tBtn = document.getElementById('mzai-trends-btn');
 				tBtn.addEventListener('click', function () {
 					tBtn.disabled = true;
-					var old = tBtn.textContent;
 					tBtn.textContent = 'กำลังดึงเทรนด์…';
 					post('mz_ai_trends', {}).then(function (d) { renderTrends(d); }).catch(function (e) {
 						document.getElementById('mzai-trends-meta').textContent = e.message;
-					}).then(function () { tBtn.disabled = false; tBtn.textContent = old; });
+						setTrendsBtn(false);
+					});
 				});
 			}
 
@@ -1599,6 +1606,12 @@ final class MZ_AI_Writer {
 		return $data;
 	}
 
+	/** วันนี้ (ตามเวลาของเว็บ) ดึงเทรนด์ไปแล้วหรือยัง: จำกัดวันละ 1 ครั้งทั้งกดเองและอัตโนมัติ. */
+	private static function trends_today( $d = null ) {
+		$d = null === $d ? get_option( self::TRENDS ) : $d;
+		return is_array( $d ) && ! empty( $d['t'] ) && wp_date( 'Y-m-d' ) === wp_date( 'Y-m-d', (int) $d['t'] );
+	}
+
 	/** ข้อมูลเทรนด์ล่าสุดสำหรับหน้าเขียน (null ถ้ายังไม่เคยดึง). */
 	public static function trends_payload() {
 		$d = get_option( self::TRENDS );
@@ -1611,6 +1624,7 @@ final class MZ_AI_Writer {
 			'feeds'   => count( (array) $d['ok'] ) . ' แหล่ง' . ( ! empty( $d['failed'] ) ? ' (ดึงไม่ได้: ' . implode( ', ', (array) $d['failed'] ) . ')' : '' ),
 			'summary' => $d['summary'],
 			'topics'  => $d['topics'],
+			'today'   => $today,
 		);
 	}
 
@@ -1620,9 +1634,8 @@ final class MZ_AI_Writer {
 			wp_send_json_error( 'เทรนด์วันนี้ถูกปิดอยู่' );
 		}
 		$d = get_option( self::TRENDS );
-		if ( is_array( $d ) && ! empty( $d['t'] ) && time() - (int) $d['t'] < self::TRENDS_COOLDOWN ) {
-			$wait = (int) ceil( ( self::TRENDS_COOLDOWN - ( time() - (int) $d['t'] ) ) / 60 );
-			wp_send_json_error( 'เพิ่งอัปเดตไปเมื่อ ' . wp_date( 'H:i', $d['t'] ) . ' น. กดใหม่ได้อีกใน ' . $wait . ' นาที (กันค่า API)' );
+		if ( self::trends_today( $d ) ) {
+			wp_send_json_error( 'วันนี้ดึงเทรนด์ไปแล้วเมื่อ ' . wp_date( 'H:i', $d['t'] ) . ' น. (ดึงได้วันละ 1 ครั้ง) ดึงใหม่ได้พรุ่งนี้' );
 		}
 		if ( get_transient( 'mz_ai_trends_lock' ) ) {
 			wp_send_json_error( 'กำลังดึงเทรนด์อยู่ รอสักครู่แล้วรีเฟรชหน้า' );
@@ -1644,8 +1657,8 @@ final class MZ_AI_Writer {
 		if ( class_exists( 'MZ_Control_Panel' ) && is_callable( array( 'MZ_Control_Panel', 'ai_level' ) ) && 'off' === MZ_Control_Panel::ai_level() ) {
 			return;
 		}
-		if ( get_transient( 'mz_ai_trends_lock' ) ) {
-			return;
+		if ( get_transient( 'mz_ai_trends_lock' ) || self::trends_today() ) {
+			return; // วันนี้ดึงไปแล้ว (เช่น กดเองก่อน 06:00) ไม่ดึงซ้ำ.
 		}
 		set_transient( 'mz_ai_trends_lock', 1, 300 );
 		if ( function_exists( 'set_time_limit' ) ) {

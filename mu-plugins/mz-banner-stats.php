@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ สถิติแบนเนอร์ (option เสริม)
  * Description: นับยอดเห็นและยอดคลิกของแบนเนอร์ Advanced Ads รายวัน คิด CTR ดูกราฟ/ตาราง เลือกช่วงวันที่ และ Export CSV ได้ เปิด/ปิดได้โดยผู้ดูแลเว็บ
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * วางไว้ใน wp-content/mu-plugins/ ทำงานคู่กับ mz-banners.php (เมนู แบนเนอร์ > สถิติ)
  * เปิด/ปิด: แบนเนอร์ > สถิติ (เฉพาะผู้ดูแลเว็บ) 3 โหมด: ปิด / เก็บข้อมูลแต่ซ่อนจากลูกค้า / เปิดให้ลูกค้าเห็น
@@ -147,6 +147,9 @@ final class MZ_Banner_Stats {
 		?>
 <script id="mzb-stats">
 (function(){
+	/* PDPA: ถ้ามีแบนเนอร์คุกกี้ (mz-cookie-consent) รอให้ผู้ใช้ยินยอมหมวด "สถิติ" ก่อนจึงเริ่มนับ */
+	if(window.MZConsent){window.MZConsent.when('analytics',start);}else{start();}
+	function start(){
 	var U=<?php echo wp_json_encode( $url ); ?>,seen={},q=[],tm,io;
 	if(document.body&&document.body.classList.contains('logged-in'))return;
 	if(/bot|crawl|spider|headless|lighthouse/i.test(navigator.userAgent||''))return;
@@ -163,7 +166,8 @@ final class MZ_Banner_Stats {
 	document.addEventListener('click',clk,true);document.addEventListener('auxclick',clk,true);
 	document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')flush();});
 	window.addEventListener('pagehide',flush);
-	scan();window.addEventListener('load',function(){scan();setTimeout(scan,2500);});
+	scan();if(document.readyState==='complete'){setTimeout(scan,2500);}else{window.addEventListener('load',function(){scan();setTimeout(scan,2500);});}
+	}
 })();
 </script>
 		<?php

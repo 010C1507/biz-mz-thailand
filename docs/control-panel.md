@@ -29,3 +29,6 @@
 
 ## v1.1.0 (20 ธ.ค. 2026)
 - เพิ่มการ์ด "แจ้งเตือนบทความใหม่ทาง LINE OA" (อัตโนมัติ / กดส่งเอง / ปิด) อ่าน/เขียนผ่าน MZ_Line_OA::mode() / set_mode() ดู [line-oa.md](line-oa.md)
+
+## v1.2.0 (20 ธ.ค. 2026)
+- เพิ่มการ์ด "แบนเนอร์คุกกี้ PDPA" (เปิด/ปิด) ผ่าน MZ_Cookie_Consent::set_mode() ดู docs/cookie-consent.md

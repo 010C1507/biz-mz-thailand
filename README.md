@@ -16,11 +16,12 @@ Server path: `public_html/wp-content/mu-plugins/<file>`. WordPress loads these a
 |---|---|---|---|---|
 | `mz-banners.php` | 1.1.0 | Simple banner manager on top of Advanced Ads (top slider, under-slider banner, home middle, sidebar, before footer) | แบนเนอร์ | [docs/banner-manager.md](docs/banner-manager.md) |
 | `mz-banner-stats.php` | 1.1.0 | Banner views/clicks (table `wp_mzb_stats`, REST `POST /wp-json/mzb/v1/t`), reports, CSV | แบนเนอร์ > สถิติ | [docs/banner-stats.md](docs/banner-stats.md) |
-| `mz-control-panel.php` | 1.0.1 | All-in-one admin panel: on/off for YouTube and Facebook home sections, who can use the AI writer, who can see banner stats; change log | Package Control (admins only) | [docs/control-panel.md](docs/control-panel.md) |
+| `mz-control-panel.php` | 1.1.0 | All-in-one admin panel: on/off for YouTube and Facebook home sections, who can use the AI writer, who can see banner stats, LINE OA new-post alerts; change log | Package Control (admins only) | [docs/control-panel.md](docs/control-panel.md) |
 | `mz-home-sections.php` | 1.3.0 | On/off switches and link editor for the YouTube and Facebook home sections | ส่วนหน้าแรก | [docs/home-sections.md](docs/home-sections.md) |
 | `mz-youtube.php` | — | `[mz_youtube]` shortcode: latest videos from a channel via RSS (no API key) | — | [docs/youtube-feed.md](docs/youtube-feed.md) |
 | `mz-excerpt.php` | 1.0.0 | Thai-friendly excerpts (350 chars) and "อ่านต่อ" links on the home page | — | [docs/article-preview.md](docs/article-preview.md) |
 | `mz-ai-writer.php` | 1.1.1 | AI article writer (Claude for text, Gemini or Unsplash for images), monthly limit | AI เขียนบทความ | [docs/ai-writer.md](docs/ai-writer.md) |
+| `mz-line-oa.php` | 1.0.0 | Sends new posts to the site's LINE Official Account as Flex cards (auto, manual or off) | Package Control > LINE OA | [docs/line-oa.md](docs/line-oa.md) |
 | `mz-site-lock.php` | — | Admin-bar toggle for the password lock (HTTP Basic Auth block in `.htaccess`) | เครื่องมือ > ล็อกเว็บ | [docs/site-lock.md](docs/site-lock.md) |
 
 Not included on purpose: Hostinger's own `hostinger-*.php` files, and the emptied temporary files `mz-tmp-dump.php`, `mz-zz-test-aiwriter.php`, `mz-zz-test-homesections.php`, `mz-zz-tmp-banner-debug.php` (safe to delete on the server).

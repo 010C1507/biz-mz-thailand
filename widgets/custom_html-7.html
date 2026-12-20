@@ -1,0 +1,8 @@
+<div class="mz-plist" data-q="categories=4,5&per_page=4" id="mz-must"><h2 class="cm-widget-title"><span>ห้ามพลาด</span></h2><ul></ul></div>
+<script>
+(function(){var el=document.getElementById('mz-must');if(!el)return;
+fetch('/wp-json/wp/v2/posts?_embed=wp:featuredmedia&_fields=title,link,date,_links,_embedded&'+el.dataset.q).then(function(r){return r.json()}).then(function(ps){
+ var d=document.createElement('div');el.querySelector('ul').innerHTML=ps.map(function(p,i){d.innerHTML=p.title.rendered;var t=d.textContent.replace(/</g,'&lt;');var img='';try{var m=p._embedded['wp:featuredmedia'][0];img=(m.media_details.sizes.thumbnail||m.media_details.sizes.medium).source_url}catch(e){}
+ var dt=new Date(p.date).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'});
+ return '<li><a href="'+p.link+'"><span class="mz-plist__img" style="background-image:url('+img+')">'+(el.classList.contains('is-ranked')?'<b>'+(i+1)+'</b>':'')+'</span><span class="mz-plist__t">'+t+'<time>'+dt+'</time></span></a></li>'}).join('');});})();
+</script>

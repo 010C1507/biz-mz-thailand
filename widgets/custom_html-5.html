@@ -1,0 +1,6 @@
+<div class="mz-trend" id="mz-trend"><div class="mz-trend__head"><span class="mz-trend__icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="#fff" aria-hidden="true"><path d="M13.5 1.5s.7 2.6.7 4.7c0 2-1.3 3.7-3.4 3.7S7.4 8.2 7.4 6.2l.03-.36C5.4 8.3 4.2 11.4 4.2 14.7a7.8 7.8 0 0 0 15.6 0c0-5.3-2.5-10-6.3-13.2zM11.7 20c-1.6 0-2.9-1.3-2.9-2.8 0-1.5 1-2.5 2.6-2.9 1.6-.3 3.3-1.1 4.2-2.4.4 1.2.6 2.5.6 3.8 0 2.4-2 4.3-4.5 4.3z"/></svg></span><h2>ข่าวเด่นตอนนี้</h2></div><ol class="mz-trend__list"></ol></div>
+<script>
+(function(){var el=document.getElementById('mz-trend');if(!el)return;
+fetch('/wp-json/wp/v2/posts?per_page=7&offset=1&_fields=title,link,date,categories').then(function(r){return r.json()}).then(function(ps){
+ var d=document.createElement('div');el.querySelector('ol').innerHTML=ps.slice(0,6).map(function(p){d.innerHTML=p.title.rendered;var t=d.textContent.replace(/</g,'&lt;');var dt=new Date(p.date).toLocaleDateString('th-TH',{day:'numeric',month:'short'});return '<li><a href="'+p.link+'">'+t+'</a><time>'+dt+'</time></li>'}).join('');});})();
+</script>

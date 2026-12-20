@@ -1,0 +1,39 @@
+<style>
+/* === MZ Facebook feed (Smash Balloon) === */
+.mz-fbfeed{margin:8px 0 28px}
+.mz-fbfeed:not(:has(.cff-item)){display:none}
+.mz-fbfeed__head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mz-fbfeed__head .cm-widget-title{flex:1;margin-bottom:14px}
+.mz-fbfeed__head .cm-widget-title i{color:#1877f2;margin-right:4px}
+.mz-fbfeed__all{flex:none;margin-bottom:14px;font:600 14px/1 'Prompt',sans-serif;color:var(--mz-accent)!important;text-decoration:none!important}
+.mz-fbfeed__all[href="#"]{display:none}
+.mz-fbfeed #cff{padding:0!important;margin:0!important;background:none!important;width:100%!important}
+.mz-fbfeed .cff-posts-wrap{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;height:auto!important}
+.mz-fbfeed .cff-item{position:static!important;width:auto!important;margin:0!important;padding:14px!important;display:flex;flex-direction:column;gap:10px;background:var(--mz-surface)!important;border:1px solid var(--mz-border)!important;border-radius:14px!important;box-shadow:var(--mz-shadow);color:var(--mz-text)!important;transition:transform .3s,box-shadow .3s;overflow:hidden}
+.mz-fbfeed .cff-item:hover{transform:translateY(-3px);box-shadow:var(--mz-shadow-hover)}
+.mz-fbfeed .cff-author{margin:0!important;display:flex;align-items:center}
+.mz-fbfeed .cff-author-img,.mz-fbfeed .cff-author-img img{border-radius:50%!important}
+.mz-fbfeed .cff-page-name a,.mz-fbfeed .cff-author a{color:var(--mz-text)!important;font-weight:600}
+.mz-fbfeed .cff-date,.mz-fbfeed .cff-author-text p{color:var(--mz-muted)!important;font-size:12px!important}
+.mz-fbfeed .cff-post-text,.mz-fbfeed .cff-text{color:var(--mz-text)!important;font:400 15px/1.6 'Sarabun','Prompt',sans-serif!important;margin:0!important;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.mz-fbfeed .cff-post-text a{color:var(--mz-accent)!important}
+.mz-fbfeed .cff-media-link,.mz-fbfeed .cff-photo,.mz-fbfeed .cff-html5-video,.mz-fbfeed .cff-iframe-wrap{order:-1;margin:-14px -14px 0!important;max-width:none!important;width:calc(100% + 28px)!important;float:none!important}
+.mz-fbfeed .cff-media-link img,.mz-fbfeed .cff-photo img{width:100%!important;aspect-ratio:16/10;object-fit:cover;display:block;border-radius:0!important}
+.mz-fbfeed .cff-shared-link,.mz-fbfeed .cff-desc-wrap{background:var(--mz-surface-2)!important;border:1px solid var(--mz-border)!important;border-radius:10px;color:var(--mz-text)!important}
+.mz-fbfeed .cff-post-links{margin-top:auto!important;padding-top:8px;border-top:1px solid var(--mz-border);font-size:13px}
+.mz-fbfeed .cff-post-links a,.mz-fbfeed .cff-viewpost-facebook{color:var(--mz-accent)!important;font-weight:600}
+.mz-fbfeed .cff-share-tooltip{background:var(--mz-surface-2)!important}
+.mz-fbfeed .cff-load-more,.mz-fbfeed .cff-likebox{grid-column:1/-1}
+.mz-fbfeed .cff-error-msg{display:none!important}
+@media (max-width:1024px){.mz-fbfeed .cff-posts-wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.mz-fbfeed .cff-posts-wrap{grid-template-columns:1fr}.mz-fbfeed .cff-posts-wrap>.cff-item:nth-of-type(n+4){display:none!important}}
+.mz-fbfeed .cff-header,.mz-fbfeed .cff-visual-header,.mz-fbfeed .cff-likebox{display:none!important}
+.mz-fbfeed .cff-author-img img{width:40px;height:40px;object-fit:cover}
+</style>
+<section class="mz-fbfeed" id="mz-fbfeed" aria-label="โพสต์ล่าสุดจาก Facebook">
+  <div class="mz-fbfeed__head">
+    <h2 class="cm-widget-title"><span><i class="fa-brands fa-facebook-f" aria-hidden="true"></i> อัปเดตจาก Facebook</span></h2>
+    <a class="mz-fbfeed__all" href="https://www.facebook.com/mzthailand/" target="_blank" rel="noopener">ไปที่เพจ ›</a>
+  </div>
+  [custom-facebook-feed feed=1]
+</section>

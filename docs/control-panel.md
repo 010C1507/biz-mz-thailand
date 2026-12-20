@@ -1,6 +1,6 @@
-# แผงควบคุม All-in-one (20 ธ.ค. 2026)
+# Package Control (แผงควบคุมแพ็กเกจ All-in-one) (20 ธ.ค. 2026)
 - ไฟล์บนเว็บ: wp-content/mu-plugins/mz-control-panel.php (สำเนา: mu-plugins/mz-control-panel.php) เวอร์ชัน 1.0.0
-- เมนู: wp-admin > "แผงควบคุม" (admin.php?page=mz-control) เห็นเฉพาะ Administrator (`manage_options`)
+- เมนู: wp-admin > "Package Control" (admin.php?page=mz-control) เห็นเฉพาะ Administrator (`manage_options`)
 - การ์ดละแพ็กเกจ กดตัวเลือกแล้วบันทึกทันที ทุกสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น (ไม่มีค่าซ้ำซ้อน):
 
 | แพ็กเกจ | ตัวเลือก | เก็บที่ |
@@ -22,3 +22,7 @@
   ค่ามั่วถูกปฏิเสธ, โหมด AI "เฉพาะผู้ดูแล" + ผู้ใช้บรรณาธิการ = ไม่มีเมนู และ AJAX ได้ 403 แต่ meta description ยังอยู่, บันทึกประวัติ 3 รายการ
 - ภาพตัวอย่าง (ไอคอนไม่ขึ้นเพราะเครื่องทดสอบไม่มี dashicons): project files car-site/control-panel/preview-desktop.jpg
 - ถอนการติดตั้ง: ลบ mz-control-panel.php ทุกแพ็กเกจทำงานตามค่าล่าสุด ยกเว้น AI กลับเป็น "ทุกคนที่เขียนได้"
+
+## v1.0.1 (20 ธ.ค. 2026)
+- เปลี่ยนชื่อเมนูและหัวหน้าเป็น "Package Control" (เดิม "แผงควบคุม" ซ้ำกับเมนูของ WordPress) และไอคอนเป็น dashicons-screenoptions ไม่ให้ซ้ำกับ Dashboard
+- URL เดิม admin.php?page=mz-control ไม่เปลี่ยน ค่าที่ตั้งไว้ไม่เปลี่ยน

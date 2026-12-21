@@ -50,3 +50,10 @@
 
 ## ถอนการติดตั้ง
 ลบ `mu-plugins/mz-side-banners.php` แบนเนอร์ลอยหายทันที การ์ดใน Package Control ขึ้น "ไม่ได้ติดตั้ง" แล้วลบ option `mz_side_banners` ได้ถ้าต้องการ
+
+## Deploy 21 ธ.ค. 2026 08:0x น.
+- merge PR #15 และ PR #6 (merge commit 3411693) อัปโหลด mz-side-banners.php 1.0.0 (28,280 B, ไฟล์ใหม่) และ mz-control-panel.php 1.5.0 (30,969 B) ขนาดตรงกับ main
+- สำรองก่อนแก้ (นอก public_html): `mz-backups/mz-control-panel-1.3.0-live-before-side-banners-20261221.php` (29,463 B = 1.3.0 + การ์ดคุกกี้ที่อยู่บนเว็บก่อนหน้า)
+- ตรวจหลัง deploy: หน้าแรกและ wp-cron.php ตอบ 200 ไม่มี fatal error ล้างแคช Hostinger แล้ว แบนเนอร์ลอยยังปิดอยู่ (ค่าเริ่มต้น) จนกว่าจะใส่รูปและเปิด
+- tag `side-banners-v1.0.0` และ `control-panel-v1.5.0` สร้างจากที่นี่ไม่ได้ (proxy ปฏิเสธ) ต้องสร้างเองใน GitHub ที่ commit 3411693
+- ย้อนกลับ: ลบ mu-plugins/mz-side-banners.php และนำไฟล์สำรองกลับไปเป็น mu-plugins/mz-control-panel.php

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ เปรียบเทียบรถ
  * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ตรวจรายชื่อรุ่นวันละครั้ง ส่วนรายละเอียดดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกรุ่นนั้น จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
- * Version: 1.0.2
+ * Version: 1.0.3
  *
  * วางไว้ใน wp-content/mu-plugins/ คู่กับโฟลเดอร์ mz-car-compare/ (app.js, app.css, seed.json)
  * หน้าเว็บ: shortcode [mz_car_compare] ปลั๊กอินสร้างหน้า "เปรียบเทียบรถ" (/car-compare/) และเพิ่มในเมนูหลักให้เองครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class MZ_Car_Compare {
 
-	const VERSION   = '1.0.2';
+	const VERSION   = '1.0.3';
 	const OPT       = 'mz_cc_settings';
 	const DATA      = 'mz_cc_models';
 	const PENDING   = 'mz_cc_pending';
@@ -1113,6 +1113,7 @@ final class MZ_Car_Compare {
 		}
 		self::spec_today( 1 );
 		$all[ $id ]['spec_tried'] = time();
+		$all[ $id ]['spec_busy']  = time(); // กำลังดึง: ผู้ชมที่ถามระหว่างนี้ต้องได้ "รอ" ไม่ใช่ "ไม่พบ".
 		self::save_models( $all );
 		$res = self::ask_specs( $all[ $id ] );
 		$all = self::models();
@@ -1129,6 +1130,7 @@ final class MZ_Car_Compare {
 		$c = is_wp_error( $res ) || empty( $res['found'] ) ? null : self::clean_specs( $res );
 		if ( ! $c ) {
 			$all[ $id ]['spec_fail'] = ( isset( $all[ $id ]['spec_fail'] ) ? (int) $all[ $id ]['spec_fail'] : 0 ) + 1;
+			unset( $all[ $id ]['spec_busy'] );
 			$all[ $id ]['spec_err']  = is_wp_error( $res ) ? mb_substr( sanitize_text_field( $res->get_error_message() ), 0, 200 ) : '';
 			self::save_models( $all );
 			self::log( 'หาสเปกไม่พบ: ' . $all[ $id ]['name'] . ( is_wp_error( $res ) ? ' (' . $res->get_error_message() . ')' : '' ), $all[ $id ]['brand'] );
@@ -1143,7 +1145,7 @@ final class MZ_Car_Compare {
 		$all[ $id ]['spec']         = true;
 		$all[ $id ]['spec_checked'] = wp_date( 'Y-m-d' );
 		$all[ $id ]['spec_sources'] = self::clean_urls( isset( $res['sources'] ) ? $res['sources'] : array(), 3 );
-		unset( $all[ $id ]['spec_fail'], $all[ $id ]['spec_err'] );
+		unset( $all[ $id ]['spec_fail'], $all[ $id ]['spec_err'], $all[ $id ]['spec_busy'] );
 		self::save_models( $all );
 		self::log( 'ได้สเปก: ' . $all[ $id ]['name'] . ' (' . $c['length'] . ' × ' . $c['width'] . ' × ' . $c['height'] . ')', $all[ $id ]['brand'] );
 		$pid = self::page_id();
@@ -1162,7 +1164,8 @@ final class MZ_Car_Compare {
 		$row['spec']    = ! empty( $r['spec'] );
 		$row['info']    = $row['spec'] || ! empty( $r['info_checked'] ) || ! empty( $r['priceMin'] ) || ! empty( $r['powerType'] );
 		$row['sources'] = array_values( array_unique( array_merge( isset( $r['spec_sources'] ) ? (array) $r['spec_sources'] : array(), isset( $r['sources'] ) ? (array) $r['sources'] : array() ) ) );
-		$row['failed']  = ! $row['spec'] && ! empty( $r['spec_fail'] ) && ! self::spec_due( $r ) ? ( ! empty( $r['spec_err'] ) ? 'error' : 'notfound' ) : false;
+		$busy           = ! empty( $r['spec_busy'] ) && time() - (int) $r['spec_busy'] < 10 * MINUTE_IN_SECONDS;
+		$row['failed']  = ! $busy && ! $row['spec'] && ! empty( $r['spec_fail'] ) && ! self::spec_due( $r ) ? ( ! empty( $r['spec_err'] ) ? 'error' : 'notfound' ) : false;
 		return $row;
 	}
 
@@ -1196,6 +1199,9 @@ final class MZ_Car_Compare {
 		$pos = array_search( $id, $q, true );
 		if ( false !== $pos ) {
 			wp_send_json( array( 'status' => 'queued', 'pos' => (int) $pos ) );
+		}
+		if ( ! empty( $r['spec_busy'] ) && time() - (int) $r['spec_busy'] < 10 * MINUTE_IN_SECONDS ) {
+			wp_send_json( array( 'status' => 'queued', 'pos' => 0 ) );
 		}
 		if ( ! self::spec_due( $r ) ) {
 			wp_send_json( array( 'status' => 'failed', 'kind' => ! empty( $r['spec_err'] ) ? 'error' : 'notfound' ) );

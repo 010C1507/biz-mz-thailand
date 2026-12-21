@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ Package Control (All-in-one)
  * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้) ข่าวต่างประเทศ เทรนด์วันนี้, SEO, สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.3.0
+ * Version: 1.4.0
  *
  * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
@@ -10,6 +10,7 @@
  *   สถิติแบนเนอร์        -> option mzb_stats_enabled ผ่าน MZ_Banner_Stats::set_mode() (เหมือนหน้า แบนเนอร์ > สถิติ)
  *   LINE OA              -> option mz_line_oa['mode'] ผ่าน MZ_Line_OA::set_mode() (เหมือนหน้า Package Control > LINE OA)
  *   SEO                  -> option mz_seo['mode'] ผ่าน MZ_SEO::set_mode() (หน้า Package Control > SEO)
+ *   แบนเนอร์ลอยข้างจอ    -> option mz_side_banners['mode'] ผ่าน MZ_Side_Banners::set_mode() (เหมือนหน้า แบนเนอร์ > แบนเนอร์ลอยข้างจอ)
  *   AI เขียนบทความ       -> option mz_control_ai ของไฟล์นี้: 'all' (ทุกคนที่เขียนบทความได้) / 'admin' (เฉพาะผู้ดูแลเว็บ) / 'off'
  *   AI ข่าวต่างประเทศ / เทรนด์วันนี้ -> option mz_ai_writer['foreign_news'] / ['trends'] ผ่าน MZ_AI_Writer::set_feature() (เหมือนหน้าตั้งค่า AI)
  *     ผู้ที่ไม่มีสิทธิ์จะไม่เห็นเมนู เปิด URL ตรงไม่ได้ และเรียก AJAX ไม่ได้ (บทความ/รูปที่สร้างไปแล้วยังอยู่ครบ)
@@ -115,6 +116,19 @@ final class MZ_Control_Panel {
 				'manage'  => 'admin.php?page=mz-seo',
 				'manage_label' => 'เติมคำอธิบายย้อนหลัง / ตั้งค่า',
 			),
+			'side_banners' => array(
+				'title'   => 'แบนเนอร์ลอยข้างจอ',
+				'icon'    => 'dashicons-align-pull-left',
+				'desc'    => 'แบนเนอร์ลอยที่ขอบซ้าย/ขวาของจอคอม ผู้ชมกดปิดได้ (มือถือไม่แสดง)',
+				'choices' => array(
+					'all'  => array( 'ทุกหน้า', 'แสดงทุกหน้าของเว็บ' ),
+					'home' => array( 'เฉพาะหน้าแรก', 'แสดงแค่หน้าแรก' ),
+					'off'  => array( 'ปิด', 'ไม่แสดง รูปและลิงก์ยังอยู่' ),
+				),
+				'ready'   => class_exists( 'MZ_Side_Banners' ),
+				'manage'  => 'admin.php?page=mz-side-banners',
+				'manage_label' => 'เปลี่ยนรูป / ลิงก์',
+			),
 			'banner_stats' => array(
 				'title'   => 'สถิติแบนเนอร์',
 				'icon'    => 'dashicons-chart-bar',
@@ -156,6 +170,8 @@ final class MZ_Control_Panel {
 				return class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'feature' ) ? MZ_AI_Writer::feature( 'foreign_news' ) : null;
 			case 'ai_trends':
 				return class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'feature' ) ? MZ_AI_Writer::feature( 'trends' ) : null;
+			case 'side_banners':
+				return class_exists( 'MZ_Side_Banners' ) ? MZ_Side_Banners::mode() : null;
 			case 'banner_stats':
 				return class_exists( 'MZ_Banner_Stats' ) ? MZ_Banner_Stats::mode() : null;
 			case 'line_oa':
@@ -238,6 +254,9 @@ final class MZ_Control_Panel {
 				case 'ai_trends':
 					MZ_AI_Writer::set_feature( 'trends', $val );
 					break;
+				case 'side_banners':
+					MZ_Side_Banners::set_mode( $val ); // ล้างแคชหน้าเว็บเอง.
+					break;
 				case 'banner_stats':
 					MZ_Banner_Stats::set_mode( $val ); // สร้างตาราง + ล้างแคชเองเมื่อจำเป็น.
 					break;
@@ -292,6 +311,9 @@ final class MZ_Control_Panel {
 		if ( 'ai_writer' === $key && class_exists( 'MZ_AI_Writer' ) && is_callable( array( 'MZ_AI_Writer', 'usage' ) ) ) {
 			$u = MZ_AI_Writer::usage();
 			return 'เดือนนี้ใช้ไป ' . number_format_i18n( $u['used'] ) . ( $u['limit'] > 0 ? ' / ' . number_format_i18n( $u['limit'] ) . ' บทความ' : ' บทความ (ไม่จำกัด)' );
+		}
+		if ( 'side_banners' === $key && class_exists( 'MZ_Side_Banners' ) ) {
+			return MZ_Side_Banners::summary();
 		}
 		if ( 'seo' === $key && class_exists( 'MZ_SEO' ) ) {
 			return MZ_SEO::summary();

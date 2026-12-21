@@ -2,11 +2,13 @@
 /**
  * Plugin Name: MZ สถิติแบนเนอร์ (option เสริม)
  * Description: นับยอดเห็นและยอดคลิกของแบนเนอร์ Advanced Ads รายวัน คิด CTR ดูกราฟ/ตาราง เลือกช่วงวันที่ และ Export CSV ได้ เปิด/ปิดได้โดยผู้ดูแลเว็บ
- * Version: 1.0.0
+ * Version: 1.3.0
  *
  * วางไว้ใน wp-content/mu-plugins/ ทำงานคู่กับ mz-banners.php (เมนู แบนเนอร์ > สถิติ)
  * เปิด/ปิด: แบนเนอร์ > สถิติ (เฉพาะผู้ดูแลเว็บ) 3 โหมด: ปิด / เก็บข้อมูลแต่ซ่อนจากลูกค้า / เปิดให้ลูกค้าเห็น
  * เมื่อปิด ระบบหยุดนับ ลูกค้าไม่เห็นเมนู แต่ข้อมูลเดิมยังเก็บไว้
+ * ปลั๊กอินอื่นนับแบนเนอร์ของตัวเองได้ (เช่น แบนเนอร์ลอยข้างจอ): ใส่ data-mzb="ID" ที่กรอบแบนเนอร์ แล้วใช้ filter
+ *   mzb_valid_ids (รับ id ที่ไม่ใช่ Advanced Ads), mzb_extra_ads (แสดงในตาราง), mzb_ad_info (ชื่อ/ตำแหน่ง/รูป) และ MZ_Banner_Stats::totals()
  * ถอนการติดตั้ง: ลบไฟล์นี้ (ตาราง wp_mzb_stats ยังอยู่ ลบเองได้ถ้าไม่ต้องการข้อมูลแล้ว)
  */
 
@@ -121,6 +123,7 @@ final class MZ_Banner_Stats {
 
 		global $wpdb;
 		$valid = array_map( 'intval', $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'advanced_ads' AND ID IN (" . implode( ',', $ids ) . ')' ) ); // ids are absint.
+		$valid = array_map( 'intval', (array) apply_filters( 'mzb_valid_ids', $valid, $ids ) ); // แบนเนอร์จากปลั๊กอินอื่น (เช่น แบนเนอร์ลอยข้างจอ).
 		$day   = wp_date( 'Y-m-d' );
 		$t     = self::table();
 		foreach ( $views as $id ) {
@@ -147,6 +150,9 @@ final class MZ_Banner_Stats {
 		?>
 <script id="mzb-stats">
 (function(){
+	/* PDPA: ถ้ามีแบนเนอร์คุกกี้ (mz-cookie-consent) รอให้ผู้ใช้ยินยอมหมวด "สถิติ" ก่อนจึงเริ่มนับ */
+	if(window.MZConsent){window.MZConsent.when('analytics',start);}else{start();}
+	function start(){
 	var U=<?php echo wp_json_encode( $url ); ?>,seen={},q=[],tm,io;
 	if(document.body&&document.body.classList.contains('logged-in'))return;
 	if(/bot|crawl|spider|headless|lighthouse/i.test(navigator.userAgent||''))return;
@@ -163,13 +169,42 @@ final class MZ_Banner_Stats {
 	document.addEventListener('click',clk,true);document.addEventListener('auxclick',clk,true);
 	document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')flush();});
 	window.addEventListener('pagehide',flush);
-	scan();window.addEventListener('load',function(){scan();setTimeout(scan,2500);});
+	scan();if(document.readyState==='complete'){setTimeout(scan,2500);}else{window.addEventListener('load',function(){scan();setTimeout(scan,2500);});}
+	}
 })();
 </script>
 		<?php
 	}
 
 	/* ---------------------------------------------------------------- เชื่อมกับหน้าจัดการแบนเนอร์ */
+
+	/**
+	 * ยอดรวม N วันล่าสุดของแบนเนอร์ตาม id: [id => [views, clicks]] (ใช้โดยปลั๊กอินอื่น).
+	 * คืน null ถ้าไม่ได้นับอยู่ หรือผู้ใช้คนนี้ไม่มีสิทธิ์ดูสถิติ.
+	 */
+	public static function totals( array $ids, $days = 30 ) {
+		$ids = array_values( array_filter( array_map( 'absint', $ids ) ) );
+		if ( ! self::tracking() || ! current_user_can( self::view_cap() ) || get_option( self::DB_OPT ) !== self::DB_VER ) {
+			return null;
+		}
+		$out = array_fill_keys( $ids, array( 0, 0 ) );
+		if ( ! $ids ) {
+			return $out;
+		}
+		global $wpdb;
+		$t    = self::table();
+		$from = wp_date( 'Y-m-d', time() - ( max( 1, (int) $days ) - 1 ) * DAY_IN_SECONDS );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ad_id, SUM(views) v, SUM(clicks) c FROM $t WHERE day >= %s AND ad_id IN (" . implode( ',', $ids ) . ') GROUP BY ad_id', $from ) ); // ids are absint.
+		foreach ( (array) $rows as $r ) {
+			$out[ (int) $r->ad_id ] = array( (int) $r->v, (int) $r->c );
+		}
+		return $out;
+	}
+
+	/** ลิงก์ไปหน้ารายละเอียดของแบนเนอร์หนึ่งอัน (ใช้โดยปลั๊กอินอื่น). */
+	public static function detail_url( $id ) {
+		return admin_url( 'admin.php?page=' . self::SLUG . '&ad=' . absint( $id ) );
+	}
 
 	/** ยอด 30 วันล่าสุดของแบนเนอร์ในแต่ละแถวของหน้าจัดการแบนเนอร์. */
 	public static function row_badge( $html, $ad_id ) {
@@ -208,8 +243,17 @@ final class MZ_Banner_Stats {
 		if ( ! current_user_can( self::ADMIN_CAP ) || ! check_admin_referer( 'mzb_stats_toggle' ) ) {
 			wp_die( 'ไม่มีสิทธิ์ทำรายการนี้' );
 		}
-		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '0';
-		$mode = in_array( $mode, array( '0', 'hidden', '1' ), true ) ? $mode : '0';
+		$mode = self::set_mode( isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '0' );
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&mzs=' . ( '0' === $mode ? 'off' : ( 'hidden' === $mode ? 'hidden' : 'on' ) ) ) );
+		exit;
+	}
+
+	/**
+	 * ตั้งโหมด ('0' / 'hidden' / '1') สร้างตารางถ้ายังไม่มี และล้างแคชเมื่อเริ่ม/หยุดนับ.
+	 * ใช้ทั้งปุ่มในหน้าสถิติและแผงควบคุม (mz-control-panel.php). ผู้เรียกต้องเช็กสิทธิ์เอง. คืนค่าโหมดที่ตั้ง.
+	 */
+	public static function set_mode( $mode ) {
+		$mode = in_array( (string) $mode, array( '0', 'hidden', '1' ), true ) ? (string) $mode : '0';
 		if ( '0' !== $mode && get_option( self::DB_OPT ) !== self::DB_VER ) {
 			self::install();
 		}
@@ -218,8 +262,7 @@ final class MZ_Banner_Stats {
 		if ( $was !== ( '0' !== $mode ) ) {
 			do_action( 'litespeed_purge_all' ); // หน้าเว็บที่แคชไว้ต้องสร้างใหม่ ให้มี/ไม่มีสคริปต์นับ.
 		}
-		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&mzs=' . ( '0' === $mode ? 'off' : ( 'hidden' === $mode ? 'hidden' : 'on' ) ) ) );
-		exit;
+		return $mode;
 	}
 
 	/** ช่วงวันที่จาก ?from=&to= (ค่าเริ่มต้น 30 วันล่าสุด). */
@@ -287,10 +330,20 @@ final class MZ_Banner_Stats {
 				}
 			}
 		}
+		// แบนเนอร์จากปลั๊กอินอื่นที่กำลังแสดง: [id => ค่าใดก็ได้ที่ไม่ใช่ 0].
+		foreach ( (array) apply_filters( 'mzb_extra_ads', array() ) as $id => $g ) {
+			if ( ! isset( $ads[ (int) $id ] ) ) {
+				$ads[ (int) $id ] = (int) $g ? (int) $g : -1;
+			}
+		}
 		return $ads;
 	}
 
 	private static function ad_info( $id, $gid ) {
+		$ext = apply_filters( 'mzb_ad_info', null, (int) $id, (int) $gid ); // แบนเนอร์จากปลั๊กอินอื่น.
+		if ( is_array( $ext ) ) {
+			return array_merge( array( 'id' => (int) $id, 'title' => 'แบนเนอร์ #' . (int) $id, 'position' => '', 'thumb' => '', 'url' => '', 'status' => 'publish' ), $ext );
+		}
 		$titles = self::position_titles();
 		$info   = array(
 			'id'       => (int) $id,

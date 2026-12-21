@@ -2,13 +2,16 @@
 /**
  * Plugin Name: MZ AI เขียนบทความ
  * Description: แอดมินพิมพ์เนื้อหาย่อ ๆ แล้วให้ Claude เรียบเรียงเป็นบทความเต็ม พร้อมภาพประกอบจาก Gemini หรือ Unsplash แล้วบันทึกเป็นฉบับร่างหรือเผยแพร่ทันที
- * Version: 1.1.1
+ * Version: 1.2.2
  *
  * วางไว้ใน wp-content/mu-plugins/
  * เมนู: wp-admin > "AI เขียนบทความ" (เขียน) และ "AI เขียนบทความ > ตั้งค่า" (ใส่ API key เฉพาะผู้ดูแล)
  * API key เก็บใน option mz_ai_writer (ไม่ autoload) หรือกำหนดใน wp-config.php ด้วยค่าคงที่
  *   MZ_AI_ANTHROPIC_KEY, MZ_AI_GEMINI_KEY, MZ_AI_UNSPLASH_KEY (ค่าคงที่ชนะค่าในหน้าตั้งค่า)
  * เรียก API ด้วย HTTP ตรง (wp_remote_post) เพราะโฮสต์นี้ติดตั้ง composer/SDK ไม่ได้
+ * ข่าวจากลิงก์ (1.2.0): วางลิงก์ข่าวต่างประเทศ เซิร์ฟเวอร์ดึงเนื้อข่าว (wp_safe_remote_get) แล้ว Claude เรียบเรียงใหม่เป็นไทย ใส่ "ที่มา" ท้ายบทความ
+ * เทรนด์วันนี้ (1.2.0): ดึง RSS ฟรี (Google Trends ไทย, Google News, เว็บข่าวรถ) ให้ Claude เสนอหัวข้อ เก็บใน option mz_ai_trends
+ *   รันเองทุกเช้า 06:00 (wp-cron mz_ai_trends_daily) เมื่อตั้งเป็นอัตโนมัติ ดึงได้วันละ 1 ครั้ง (นับตามวันของเว็บ) ไม่นับเครดิตบทความ
  * โควตา: นับ 1 ครั้งต่อบทความที่ Claude เขียนสำเร็จ เก็บใน option mz_ai_writer_usage จำกัดตาม monthly_limit (0 = ไม่จำกัด)
  * ถอนการติดตั้ง: ลบไฟล์นี้ บทความและรูปที่สร้างไปแล้วยังอยู่ครบ แล้วลบ option mz_ai_writer และ mz_ai_writer_usage ได้ถ้าต้องการ
  */
@@ -25,6 +28,9 @@ final class MZ_AI_Writer {
 	const API_VER  = '2026-10-21';
 	const MAX_IMAGES = 2; // ภาพสูงสุดต่อบทความ (รวมภาพปก).
 	const USAGE    = 'mz_ai_writer_usage'; // array( 'month' => 'Y-m', 'count' => n, 'log' => array(...) ).
+	const TRENDS   = 'mz_ai_trends';       // ผลเทรนด์ล่าสุด: t, summary, topics, model, sources.
+	const CRON     = 'mz_ai_trends_daily';
+	const SOURCE_MAX = 20000;              // ความยาวเนื้อข่าวต้นฉบับสูงสุดที่ส่งให้ Claude (ตัวอักษร).
 
 	public static function claude_models() {
 		return array(
@@ -54,7 +60,54 @@ final class MZ_AI_Writer {
 			'default_status' => 'draft',
 			'monthly_limit'  => 30,
 			'style'          => "เว็บข่าวและรีวิวรถยนต์ MZ Thailand ผู้อ่านคือคนไทยที่สนใจรถยนต์ ภาษาเป็นกันเองแต่น่าเชื่อถือ กระชับ อ่านง่าย",
+			'foreign_news'   => '1',               // เขียนจากลิงก์ข่าว: '1' เปิด / '0' ปิด.
+			'trends'         => 'manual',          // เทรนด์วันนี้: 'auto' (ทุกเช้า) / 'manual' (กดเอง) / 'off'.
+			'trends_model'   => 'claude-opus-5-5',
+			'trend_feeds'    => self::default_feeds(),
 		);
+	}
+
+	/** แหล่งเทรนด์เริ่มต้น (RSS ฟรี ไม่ต้องใช้ key) บรรทัดละ "ชื่อ | URL". */
+	public static function default_feeds() {
+		$gnews = 'https://news.google.com/rss/search?q=' . rawurlencode( 'รถยนต์ OR รถยนต์ไฟฟ้า OR รถEV when:2d' ) . '&hl=th&gl=TH&ceid=TH:th';
+		return implode(
+			"\n",
+			array(
+				'Google Trends ไทย | https://trends.google.com/trending/rss?geo=TH',
+				'Google News ไทย | ' . $gnews,
+				'CarNewsChina | https://carnewschina.com/feed/',
+				'Paultan.org | https://paultan.org/feed/',
+				'Electrek | https://electrek.co/feed/',
+				'Carscoops | https://www.carscoops.com/feed/',
+				'InsideEVs | https://insideevs.com/rss/articles/all/',
+			)
+		);
+	}
+
+	/** ค่าของฟีเจอร์ย่อย (ใช้โดย Package Control): 'foreign_news' => '1'/'0', 'trends' => 'auto'/'manual'/'off'. */
+	public static function feature( $key ) {
+		$s = self::settings();
+		if ( 'foreign_news' === $key ) {
+			return '0' === (string) $s['foreign_news'] ? '0' : '1';
+		}
+		if ( 'trends' === $key ) {
+			return in_array( $s['trends'], array( 'auto', 'manual', 'off' ), true ) ? $s['trends'] : 'manual';
+		}
+		return null;
+	}
+
+	/** เปลี่ยนค่าฟีเจอร์ย่อย (ใช้โดย Package Control) แล้วตั้ง/ยกเลิก cron ให้ตรงกัน. */
+	public static function set_feature( $key, $val ) {
+		$allowed = array( 'foreign_news' => array( '1', '0' ), 'trends' => array( 'auto', 'manual', 'off' ) );
+		if ( ! isset( $allowed[ $key ] ) || ! in_array( (string) $val, $allowed[ $key ], true ) ) {
+			return false;
+		}
+		$o         = get_option( self::OPT, array() );
+		$o         = is_array( $o ) ? $o : array();
+		$o[ $key ] = (string) $val;
+		update_option( self::OPT, $o, false );
+		self::schedule();
+		return true;
 	}
 
 	public static function settings() {
@@ -115,6 +168,28 @@ final class MZ_AI_Writer {
 		add_action( 'wp_ajax_mz_ai_test', array( __CLASS__, 'ajax_test' ) );
 		add_action( 'wp_head', array( __CLASS__, 'meta_description' ), 2 );
 		add_action( 'add_meta_boxes_post', array( __CLASS__, 'meta_box' ) );
+		add_action( 'wp_ajax_mz_ai_fetch', array( __CLASS__, 'ajax_fetch' ) );
+		add_action( 'wp_ajax_mz_ai_trends', array( __CLASS__, 'ajax_trends' ) );
+		add_action( self::CRON, array( __CLASS__, 'cron_trends' ) );
+		add_action( 'admin_init', array( __CLASS__, 'schedule' ) );
+	}
+
+	/** เทรนด์อัตโนมัติ: ตั้ง cron ทุกวัน 06:00 ตามเวลาเว็บ ถ้าไม่ใช่โหมดอัตโนมัติให้ยกเลิก. */
+	public static function schedule() {
+		$next = wp_next_scheduled( self::CRON );
+		if ( 'auto' !== self::feature( 'trends' ) ) {
+			if ( $next ) {
+				wp_clear_scheduled_hook( self::CRON );
+			}
+			return;
+		}
+		if ( ! $next ) {
+			$d = new DateTime( 'today 06:00', wp_timezone() );
+			if ( $d->getTimestamp() <= time() ) {
+				$d->modify( '+1 day' );
+			}
+			wp_schedule_event( $d->getTimestamp(), 'daily', self::CRON );
+		}
 	}
 
 	/** กล่อง "ควรตรวจก่อนเผยแพร่" ในหน้าแก้ไขบทความที่ AI เขียน. */
@@ -274,6 +349,43 @@ final class MZ_AI_Writer {
 						</select></td>
 					</tr>
 				</table>
+				<h2>ข่าวจากลิงก์ และเทรนด์วันนี้</h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row">เขียนจากลิงก์ข่าว</th>
+						<td><label><input type="checkbox" name="foreign_news" value="1" <?php checked( self::feature( 'foreign_news' ), '1' ); ?>> เปิดโหมด "ข่าวจากลิงก์" วางลิงก์ข่าวต่างประเทศแล้ว AI เรียบเรียงเป็นภาษาไทย พร้อมใส่ที่มาท้ายบทความ</label>
+						<p class="description">ใช้ key ของ Claude ตัวเดิม นับ 1 เครดิตต่อบทความเหมือนปกติ (ประมาณ 5-7 บาท/บทความกับ Opus 5.5)</p></td>
+					</tr>
+					<tr>
+						<th scope="row">เทรนด์วันนี้</th>
+						<td>
+							<label><input type="radio" name="trends" value="auto" <?php checked( self::feature( 'trends' ), 'auto' ); ?>> อัตโนมัติทุกเช้า 06:00</label><br>
+							<label><input type="radio" name="trends" value="manual" <?php checked( self::feature( 'trends' ), 'manual' ); ?>> กดดึงเองเมื่อต้องการ</label><br>
+							<label><input type="radio" name="trends" value="off" <?php checked( self::feature( 'trends' ), 'off' ); ?>> ปิด</label>
+							<p class="description">ดึงได้วันละ 1 ครั้ง (ถ้าตั้งอัตโนมัติ รอบ 06:00 นับเป็นครั้งของวันนั้น) ไม่นับเครดิตบทความ</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="trends_model">โมเดลสำหรับเทรนด์</label></th>
+						<td><select name="trends_model" id="trends_model">
+							<?php
+							$tm = array(
+								'claude-opus-5-5'   => 'Claude Opus 5.5 (ประมาณ 3 บาท/ครั้ง)',
+								'claude-sonnet-5-5' => 'Claude Sonnet 5.5 (ประมาณ 1.5 บาท/ครั้ง)',
+								'claude-haiku-5-5'  => 'Claude Haiku 5.5 (ประมาณ 0.1 บาท/ครั้ง ประหยัดสุด)',
+							);
+							foreach ( $tm as $id => $label ) :
+								?>
+								<option value="<?php echo esc_attr( $id ); ?>" <?php selected( $s['trends_model'], $id ); ?>><?php echo esc_html( $label ); ?></option>
+							<?php endforeach; ?>
+						</select></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="trend_feeds">แหล่งเทรนด์ (RSS)</label></th>
+						<td><textarea name="trend_feeds" id="trend_feeds" rows="8" class="large-text code"><?php echo esc_textarea( $s['trend_feeds'] ); ?></textarea>
+						<p class="description">บรรทัดละ 1 แหล่ง รูปแบบ <code>ชื่อ | ลิงก์ RSS</code> (ฟรี ไม่ต้องใช้ key) ลบข้อความทั้งหมดแล้วบันทึก = กลับเป็นค่าเริ่มต้น</p></td>
+					</tr>
+				</table>
 				<?php submit_button( 'บันทึกการตั้งค่า' ); ?>
 			</form>
 			<form id="mzai-reset" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -332,7 +444,22 @@ final class MZ_AI_Writer {
 		if ( isset( $_POST['style'] ) ) {
 			$new['style'] = sanitize_textarea_field( wp_unslash( $_POST['style'] ) );
 		}
+		$new['foreign_news'] = empty( $_POST['foreign_news'] ) ? '0' : '1';
+		$pick( 'trends', array( 'auto', 'manual', 'off' ) );
+		$tm = isset( $_POST['trends_model'] ) ? sanitize_text_field( wp_unslash( $_POST['trends_model'] ) ) : '';
+		if ( isset( self::claude_models()[ $tm ] ) ) {
+			$new['trends_model'] = $tm;
+		}
+		if ( isset( $_POST['trend_feeds'] ) ) {
+			$lines = array();
+			// parse_feeds ทำความสะอาดทีละบรรทัด (ไม่ใช้ sanitize_textarea_field เพราะจะลบ %xx ใน URL).
+			foreach ( self::parse_feeds( wp_unslash( $_POST['trend_feeds'] ) ) as $f ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+				$lines[] = $f['name'] . ' | ' . $f['url'];
+			}
+			$new['trend_feeds'] = $lines ? implode( "\n", $lines ) : self::default_feeds();
+		}
 		update_option( self::OPT, $new, false );
+		self::schedule();
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '-settings&saved=1' ) );
 		exit;
 	}
@@ -395,6 +522,8 @@ final class MZ_AI_Writer {
 		$u          = self::usage();
 		$out_of     = $u['limit'] && $u['left'] <= 0;
 		$src        = $s['image_source'];
+		$foreign_on = '1' === self::feature( 'foreign_news' );
+		$trends_on  = 'off' !== self::feature( 'trends' );
 		if ( ( 'gemini' === $src && ! $s['gemini_key'] ) || ( 'unsplash' === $src && ! $s['unsplash_key'] ) ) {
 			$src = $s['gemini_key'] ? 'gemini' : ( $s['unsplash_key'] ? 'unsplash' : 'none' );
 		}
@@ -416,11 +545,39 @@ final class MZ_AI_Writer {
 				<?php if ( current_user_can( self::CAP_SET ) ) : ?> — <a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::SLUG . '-settings' ) ); ?>">ไปที่หน้าตั้งค่า</a><?php else : ?> — แจ้งผู้ดูแลเว็บให้ตั้งค่า<?php endif; ?></p></div>
 			<?php endif; ?>
 
+			<?php if ( $trends_on ) : ?>
+				<div class="mzai-card mzai-trends" id="mzai-trends">
+					<div class="mzai-trends__head">
+						<h2>🔥 เทรนด์วันนี้</h2>
+						<span class="mzai-trends__meta" id="mzai-trends-meta"></span>
+						<button type="button" class="button" id="mzai-trends-btn" <?php disabled( ! $has_claude ); ?>>ดึงเทรนด์ล่าสุด</button>
+					</div>
+					<p class="mzai-trends__sum" id="mzai-trends-sum"></p>
+					<div class="mzai-trends__list" id="mzai-trends-list"></div>
+				</div>
+			<?php endif; ?>
+
 			<div class="mzai-grid">
 				<form id="mzai-form" class="mzai-card">
-					<label class="mzai-field"><span>หัวข้อ / ชื่อเรื่อง *</span>
+					<?php if ( $foreign_on ) : ?>
+						<div class="mzai-mode" role="radiogroup" aria-label="เขียนจาก">
+							<label><input type="radio" name="mode" value="manual" checked> ✍️ เขียนจากข้อมูลที่พิมพ์</label>
+							<label><input type="radio" name="mode" value="link"> 🌍 ข่าวจากลิงก์ (ต่างประเทศ)</label>
+						</div>
+						<div class="mzai-link" id="mzai-link" hidden>
+							<div class="mzai-field"><label for="mzai-url"><span>ลิงก์ข่าวต้นฉบับ *</span></label>
+								<div class="mzai-link__row">
+									<input type="url" name="source_url" id="mzai-url" maxlength="1000" placeholder="https://carnewschina.com/2026/12/20/...">
+									<button type="button" class="button" id="mzai-fetch">ดึงเนื้อข่าว</button>
+								</div>
+								<p class="mzai-link__status" id="mzai-fetch-status">วางลิงก์ข่าวแล้วกด "ดึงเนื้อข่าว" ถ้าเว็บนั้นดึงไม่ได้ คัดลอกเนื้อข่าวมาวางในช่องเนื้อหาเองได้</p>
+							</div>
+							<input type="hidden" name="source_name" id="mzai-source-name">
+						</div>
+					<?php endif; ?>
+					<label class="mzai-field"><span id="mzai-topic-label">หัวข้อ / ชื่อเรื่อง *</span>
 						<input type="text" name="topic" required maxlength="300" placeholder="เช่น BYD Seal 2027 ไมเนอร์เชนจ์ เปิดราคาในไทย"></label>
-					<label class="mzai-field"><span>เนื้อหาโดยสังเขป *</span>
+					<label class="mzai-field"><span id="mzai-brief-label">เนื้อหาโดยสังเขป *</span>
 						<textarea name="brief" rows="10" required placeholder="- เปิดตัว 20 ธ.ค. 2569 ที่งาน...&#10;- ราคา 1.299 ล้านบาท&#10;- แบตเตอรี่ 82.5 kWh วิ่งได้ 650 กม. (NEDC)&#10;- จุดเด่น / สิ่งที่เปลี่ยน ...&#10;(วางข่าวประชาสัมพันธ์ทั้งชิ้นก็ได้)"></textarea></label>
 					<div class="mzai-row">
 						<label class="mzai-field"><span>หมวดหมู่</span>
@@ -468,6 +625,7 @@ final class MZ_AI_Writer {
 							<li>AI ใช้เฉพาะข้อมูลที่คุณพิมพ์ ใส่ราคา สเปก วันที่ให้ครบ ถ้าไม่ใส่ AI จะไม่เดาให้</li>
 							<li>ภาพจาก Gemini เป็นภาพประกอบทั่วไป ไม่ใช่รถรุ่นจริง ข่าวรถรุ่นใหม่ควรเปลี่ยนภาพปกเป็นภาพข่าวจริงก่อนเผยแพร่</li>
 							<li>หนึ่งบทความใช้เวลาประมาณ 1-3 นาที อย่าปิดหน้านี้ระหว่างรอ</li>
+							<?php if ( $foreign_on ) : ?><li>ข่าวจากลิงก์: AI เรียบเรียงใหม่เป็นภาษาไทย ไม่แปลตรงตัว และใส่ลิงก์ที่มาท้ายบทความให้ ไม่ใช้รูปจากเว็บต้นฉบับ (ติดลิขสิทธิ์)</li><?php endif; ?>
 						</ul>
 					</details>
 				</div>
@@ -508,6 +666,30 @@ final class MZ_AI_Writer {
 			.mzai-credit__bar{display:block;height:6px;background:#f0f0f1;border-radius:3px;overflow:hidden;max-width:360px}
 			.mzai-credit__bar i{display:block;height:100%;background:#2271b1}
 			.mzai-credit.is-low .mzai-credit__bar i{background:#dba617}.mzai-credit.is-empty .mzai-credit__bar i{background:#d63638}
+			.mzai-mode{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+			.mzai-mode label{display:flex;align-items:center;gap:6px;border:1px solid #c3c4c7;border-radius:999px;padding:6px 14px;cursor:pointer;background:#f6f7f7;font-weight:600}
+			.mzai-mode label:has(input:checked){border-color:#2271b1;background:#f0f6fc;color:#2271b1}
+			.mzai-mode input{margin:0}
+			.mzai-link{background:#f6f7f7;border-radius:8px;padding:12px 14px;margin:0 0 14px}
+			.mzai-link .mzai-field{margin:0}
+			.mzai-link__row{display:flex;gap:8px}.mzai-link__row input{flex:1;min-width:0}
+			.mzai-link__status{margin:8px 0 0;color:#50575e}
+			.mzai-link__status.ok{color:#008a20}.mzai-link__status.err{color:#d63638}.mzai-link__status.run{color:#2271b1}
+			.mzai-trends{max-width:1160px;margin:0 0 18px}
+			.mzai-trends__head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+			.mzai-trends__head h2{margin:0;font-size:18px}
+			.mzai-trends__meta{color:#646970;flex:1}
+			.mzai-trends__sum{color:#3c434a;margin:10px 0 12px;max-width:900px}
+			.mzai-trends__list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+			.mzai-topic{border:1px solid #dcdcde;border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;background:#fff}
+			.mzai-topic h3{margin:0;font-size:14px;line-height:1.45}
+			.mzai-topic p{margin:0;color:#50575e;font-size:13px}
+			.mzai-topic__tags{display:flex;gap:6px;flex-wrap:wrap}
+			.mzai-tag{font-size:11px;font-weight:600;border-radius:999px;padding:2px 8px;background:#f0f0f1;color:#3c434a}
+			.mzai-tag.is-foreign{background:#e7f0fa;color:#135e96}.mzai-tag.is-thai{background:#fcf0e3;color:#8a4b00}.mzai-tag.is-hot{background:#fbe9e9;color:#b32d2e}
+			.mzai-topic__src{font-size:12px;display:flex;gap:8px;flex-wrap:wrap}
+			.mzai-topic .button{align-self:flex-start;margin-top:auto}
+			.mzai-empty{color:#646970;margin:0}
 		</style>
 		<script>
 		(function () {
@@ -516,6 +698,8 @@ final class MZ_AI_Writer {
 			var steps = document.getElementById('mzai-steps');
 			var result = document.getElementById('mzai-result');
 			var btn = form.querySelector('button[type=submit]');
+			var FOREIGN = <?php echo $foreign_on ? 'true' : 'false'; ?>;
+			var TRENDS = <?php echo wp_json_encode( $trends_on ? self::trends_payload() : null ); ?>;
 
 			function post(action, data) {
 				var fd = new FormData();
@@ -541,16 +725,140 @@ final class MZ_AI_Writer {
 				return e;
 			}
 
+			/* ---------- ข่าวจากลิงก์ ---------- */
+			var linkBox = document.getElementById('mzai-link');
+			var urlIn = document.getElementById('mzai-url');
+			var fetchBtn = document.getElementById('mzai-fetch');
+			var fetchStatus = document.getElementById('mzai-fetch-status');
+			var LABELS = {
+				manual: ['หัวข้อ / ชื่อเรื่อง *', 'เนื้อหาโดยสังเขป *'],
+				link: ['หัวข้อข่าว (จากต้นฉบับ แก้ได้) *', 'เนื้อข่าวต้นฉบับ (ตรวจ ตัดส่วนที่ไม่เกี่ยวออก หรือวางเองได้) *']
+			};
+			function mode() {
+				var r = form.querySelector('input[name=mode]:checked');
+				return r ? r.value : 'manual';
+			}
+			function setMode(m) {
+				var r = form.querySelector('input[name=mode][value=' + m + ']');
+				if (r) { r.checked = true; }
+				applyMode();
+			}
+			function applyMode() {
+				var m = FOREIGN ? mode() : 'manual';
+				if (linkBox) { linkBox.hidden = m !== 'link'; }
+				document.getElementById('mzai-topic-label').textContent = LABELS[m][0];
+				document.getElementById('mzai-brief-label').textContent = LABELS[m][1];
+			}
+			function fetchStat(text, cls) { fetchStatus.textContent = text; fetchStatus.className = 'mzai-link__status ' + (cls || ''); }
+			function fetchSource() {
+				var url = urlIn.value.trim();
+				if (!/^https?:\/\//i.test(url)) { fetchStat('ใส่ลิงก์ที่ขึ้นต้นด้วย https://', 'err'); urlIn.focus(); return Promise.resolve(); }
+				fetchBtn.disabled = true;
+				fetchStat('กำลังดึงเนื้อข่าว…', 'run');
+				return post('mz_ai_fetch', { url: url }).then(function (d) {
+					form.topic.value = d.title || '';
+					form.brief.value = d.text;
+					document.getElementById('mzai-source-name').value = d.site || '';
+					fetchStat('✓ ดึงแล้ว: ' + [d.site, d.date].filter(Boolean).join(' · ') + ' · ' + d.chars + ' ตัวอักษร' + (d.note ? ' — ' + d.note : '') + ' ตรวจเนื้อหาด้านล่างแล้วกด "ให้ AI เขียน"', 'ok');
+				}).catch(function (e) {
+					fetchStat('ดึงไม่ได้: ' + e.message + ' — คัดลอกเนื้อข่าวจากหน้าเว็บมาวางในช่องเนื้อข่าวเองได้ แล้วกดเขียนตามปกติ', 'err');
+				}).then(function () { fetchBtn.disabled = false; });
+			}
+			if (FOREIGN) {
+				form.querySelectorAll('input[name=mode]').forEach(function (r) { r.addEventListener('change', applyMode); });
+				fetchBtn.addEventListener('click', fetchSource);
+				urlIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); fetchSource(); } });
+			}
+
+			/* ---------- เทรนด์วันนี้ ---------- */
+			var tBox = document.getElementById('mzai-trends');
+			function useTopic(tp) {
+				var direct = (tp.sources || []).filter(function (x) { return x.direct; })[0];
+				form.extra.value = ('มุมที่อยากให้เขียน: ' + tp.angle).slice(0, 500);
+				if (FOREIGN && direct && tp.kind === 'foreign') {
+					setMode('link');
+					urlIn.value = direct.url;
+					form.topic.value = ''; form.brief.value = '';
+					form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+					fetchSource();
+					return;
+				}
+				setMode('manual');
+				form.topic.value = tp.title_th;
+				form.brief.value = 'ประเด็น: ' + tp.angle + '\n\nข้อเท็จจริงที่ตรวจแล้ว (ราคา สเปก วันที่ ฯลฯ):\n- \n\nแหล่งอ้างอิง:\n' +
+					(tp.sources || []).map(function (x) { return '- ' + x.name + ': ' + x.url; }).join('\n');
+				form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				form.brief.focus();
+			}
+			function renderTrends(d) {
+				if (!tBox) { return; }
+				var meta = document.getElementById('mzai-trends-meta');
+				var sum = document.getElementById('mzai-trends-sum');
+				var list = document.getElementById('mzai-trends-list');
+				list.textContent = '';
+				if (!d || !d.topics) {
+					meta.textContent = '';
+					sum.textContent = '';
+					list.appendChild(el('p', { 'class': 'mzai-empty' }, 'ยังไม่มีข้อมูลเทรนด์ กด "ดึงเทรนด์ล่าสุด" เพื่อให้ AI สรุปเรื่องที่คนสนใจวันนี้ (ใช้เวลาประมาณ 30-60 วินาที)'));
+					return;
+				}
+				meta.textContent = 'อัปเดต ' + d.when + (d.feeds ? ' · จาก ' + d.feeds : '');
+				setTrendsBtn(d.today);
+				sum.textContent = d.summary || '';
+				if (!d.topics.length) { list.appendChild(el('p', { 'class': 'mzai-empty' }, 'วันนี้ยังไม่พบเรื่องรถที่น่าเขียน ลองใหม่ภายหลัง')); }
+				d.topics.forEach(function (tp) {
+					var c = el('div', { 'class': 'mzai-topic' });
+					var tags = el('div', { 'class': 'mzai-topic__tags' });
+					tags.appendChild(el('span', { 'class': 'mzai-tag ' + (tp.kind === 'foreign' ? 'is-foreign' : 'is-thai') }, tp.kind === 'foreign' ? '🌍 ข่าวต่างประเทศ' : '🇹🇭 กระแสในไทย'));
+					if (tp.priority === 'high') { tags.appendChild(el('span', { 'class': 'mzai-tag is-hot' }, 'น่าเขียนมาก')); }
+					c.appendChild(tags);
+					c.appendChild(el('h3', {}, tp.title_th));
+					c.appendChild(el('p', {}, 'ทำไม: ' + tp.why));
+					c.appendChild(el('p', {}, 'มุมเขียน: ' + tp.angle));
+					if (tp.sources && tp.sources.length) {
+						var src = el('div', { 'class': 'mzai-topic__src' });
+						tp.sources.forEach(function (x) { src.appendChild(el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.name + ' ↗')); });
+						c.appendChild(src);
+					}
+					var b = el('button', { type: 'button', 'class': 'button button-secondary' }, '✨ เขียนเรื่องนี้');
+					b.addEventListener('click', function () { useTopic(tp); });
+					c.appendChild(b);
+					list.appendChild(c);
+				});
+			}
+			var tBtn = document.getElementById('mzai-trends-btn');
+			var tBtnLabel = tBtn ? tBtn.textContent : '';
+			var tBtnUsable = tBtn ? !tBtn.disabled : false; // ปิดไว้ตั้งแต่ต้นถ้ายังไม่มี key.
+			function setTrendsBtn(doneToday) {
+				if (!tBtn) { return; }
+				tBtn.disabled = !tBtnUsable || !!doneToday;
+				tBtn.textContent = doneToday ? 'วันนี้ดึงแล้ว (วันละ 1 ครั้ง)' : tBtnLabel;
+			}
+			if (tBox) {
+				renderTrends(TRENDS);
+				tBtn.addEventListener('click', function () {
+					tBtn.disabled = true;
+					tBtn.textContent = 'กำลังดึงเทรนด์…';
+					post('mz_ai_trends', {}).then(function (d) { renderTrends(d); }).catch(function (e) {
+						document.getElementById('mzai-trends-meta').textContent = e.message;
+						setTrendsBtn(false);
+					});
+				});
+			}
+
 			form.addEventListener('submit', function (ev) {
 				ev.preventDefault();
 				var data = {};
 				new FormData(form).forEach(function (v, k) { data[k] = v; });
+				if (FOREIGN && data.mode === 'link' && !/^https?:\/\//i.test((data.source_url || '').trim())) {
+					fetchStat('ใส่ลิงก์ข่าวต้นฉบับก่อน (ใช้ทำลิงก์ที่มาท้ายบทความ)', 'err'); urlIn.focus(); return;
+				}
 				steps.textContent = ''; result.textContent = '';
 				btn.disabled = true;
-				var job, li = step('Claude กำลังเขียนบทความ');
+				var job, li = step('AI Writer กำลังเขียนบทความ');
 				post('mz_ai_write', data).then(function (d) {
 					job = d;
-					setStep(li, 'ok', 'เขียนบทความเสร็จ: ' + d.title + ' (' + d.words + ' คำ)');
+					setStep(li, 'ok', 'AI Writer เขียนบทความเสร็จ: ' + d.title + ' (' + d.words + ' คำ)');
 					if (d.usage) {
 						document.getElementById('mzai-left').textContent = d.usage.left === null ? '∞' : d.usage.left;
 						document.getElementById('mzai-used').textContent = 'ใช้ไปแล้ว ' + d.usage.used + ' บทความ';
@@ -560,7 +868,7 @@ final class MZ_AI_Writer {
 					var chain = Promise.resolve();
 					d.images.forEach(function (img, i) {
 						chain = chain.then(function () {
-							var s = step('สร้างภาพที่ ' + (i + 1) + '/' + d.images.length + (i === 0 ? ' (ภาพปก)' : ''));
+							var s = step('AI Writer กำลังสร้างภาพที่ ' + (i + 1) + '/' + d.images.length + (i === 0 ? ' (ภาพปก)' : ''));
 							return post('mz_ai_image', { job: d.job, index: i }).then(function (r) {
 								setStep(s, 'ok', 'ภาพที่ ' + (i + 1) + ' เสร็จ' + (r.credit ? ' — ' + r.credit : ''));
 							}).catch(function (e) {
@@ -570,7 +878,7 @@ final class MZ_AI_Writer {
 					});
 					return chain;
 				}).then(function () {
-					var s = step(data.status === 'publish' ? 'กำลังเผยแพร่บทความ' : 'กำลังบันทึกฉบับร่าง');
+					var s = step(data.status === 'publish' ? 'AI Writer กำลังเผยแพร่บทความ' : 'AI Writer กำลังบันทึกฉบับร่าง');
 					return post('mz_ai_create', { job: job.job, status: data.status }).then(function (r) { setStep(s, 'ok', r.message); return r; });
 				}).then(function (r) {
 					var box = el('div', { 'class': 'mzai-done' });
@@ -692,12 +1000,27 @@ final class MZ_AI_Writer {
 		$cat   = isset( $_POST['category'] ) ? absint( $_POST['category'] ) : 0;
 		$src   = isset( $_POST['image_source'] ) ? sanitize_key( wp_unslash( $_POST['image_source'] ) ) : 'none';
 		$n_img = isset( $_POST['images'] ) ? max( 1, min( self::MAX_IMAGES, absint( $_POST['images'] ) ) ) : 2;
+		$brief = mb_substr( $brief, 0, self::SOURCE_MAX + 2000 );
+
+		// โหมดข่าวจากลิงก์: เก็บลิงก์ต้นฉบับไว้ทำ "ที่มา" ท้ายบทความ.
+		$ref = null;
+		if ( isset( $_POST['mode'] ) && 'link' === $_POST['mode'] ) {
+			if ( '1' !== self::feature( 'foreign_news' ) ) {
+				wp_send_json_error( 'โหมดข่าวจากลิงก์ถูกปิดอยู่ (ตั้งค่า AI เขียนบทความ หรือ Package Control)' );
+			}
+			$url = isset( $_POST['source_url'] ) ? self::clean_url( wp_unslash( $_POST['source_url'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			if ( ! $url ) {
+				wp_send_json_error( 'ใส่ลิงก์ข่าวต้นฉบับที่ขึ้นต้นด้วย http:// หรือ https://' );
+			}
+			$name = isset( $_POST['source_name'] ) ? sanitize_text_field( wp_unslash( $_POST['source_name'] ) ) : '';
+			$ref  = array( 'url' => $url, 'name' => mb_substr( $name ? $name : self::host_name( $url ), 0, 80 ) );
+		}
 
 		if ( '' === $topic || '' === $brief ) {
-			wp_send_json_error( 'กรุณาใส่หัวข้อและเนื้อหาโดยสังเขป' );
+			wp_send_json_error( $ref ? 'กรุณาใส่หัวข้อและเนื้อข่าวต้นฉบับ (กด "ดึงเนื้อข่าว" หรือวางเอง)' : 'กรุณาใส่หัวข้อและเนื้อหาโดยสังเขป' );
 		}
 		if ( ! $s['anthropic_key'] ) {
-			wp_send_json_error( 'ยังไม่ได้ใส่ API key ของ Claude ในหน้าตั้งค่า' );
+			wp_send_json_error( 'ยังไม่ได้ใส่ API key ของ AI Writer ในหน้าตั้งค่า' );
 		}
 		$quota = self::usage();
 		if ( $quota['limit'] && $quota['left'] <= 0 ) {
@@ -715,34 +1038,11 @@ final class MZ_AI_Writer {
 
 		$user = "หมวดหมู่: {$cat_name}\nความยาวที่ต้องการ: ประมาณ {$words} คำ\nจำนวนภาพ (images): {$n_img}\n"
 			. ( $extra ? "คำสั่งเพิ่มเติม: {$extra}\n" : '' )
+			. ( $ref ? "แหล่งข่าวต้นฉบับ: {$ref['name']} ({$ref['url']})\n" : '' )
 			. "\n<topic>\n{$topic}\n</topic>\n\n<brief>\n{$brief}\n</brief>";
 
-		$body = array(
-			'model'         => $s['claude_model'],
-			'max_tokens'    => 16000,
-			'system'        => self::system_prompt( $s, $src ),
-			'messages'      => array( array( 'role' => 'user', 'content' => $user ) ),
-			'output_config' => array(
-				'effort' => $s['effort'],
-				'format' => array( 'type' => 'json_schema', 'schema' => self::article_schema() ),
-			),
-		);
-		$headers = array(
-			'x-api-key'         => $s['anthropic_key'],
-			'anthropic-version' => self::API_VER,
-			'content-type'      => 'application/json',
-		);
-		// Opus / Sonnet 5.5: ถ้าตัวกรองความปลอดภัยปฏิเสธ ให้ API ส่งต่อไปโมเดลสำรองเอง.
-		if ( 'claude-haiku-5-5' !== $s['claude_model'] ) {
-			$body['fallbacks']         = 'default';
-			$headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
-		}
-
-		$res = self::claude_call( $body, $headers );
-		if ( is_wp_error( $res ) && 'mzai_fallback' === $res->get_error_code() ) {
-			unset( $body['fallbacks'], $headers['anthropic-beta'] );
-			$res = self::claude_call( $body, $headers );
-		}
+		$system = self::system_prompt( $s, $src ) . ( $ref ? self::foreign_rules() : '' );
+		$res    = self::claude_json( $s, $s['claude_model'], $s['effort'], $system, $user, self::article_schema(), 16000 );
 		if ( is_wp_error( $res ) ) {
 			wp_send_json_error( $res->get_error_message() );
 		}
@@ -761,6 +1061,7 @@ final class MZ_AI_Writer {
 			'source'   => $src,
 			'media'    => array(),
 			'model'    => $s['claude_model'],
+			'ref'      => $ref,
 		);
 		set_transient( 'mz_ai_job_' . $job, $data, self::JOB_TTL );
 		self::count_use( $a['title'] );
@@ -782,6 +1083,51 @@ final class MZ_AI_Writer {
 		);
 	}
 
+	/** กติกาเพิ่มเติมเมื่อเขียนจากข่าวต่างประเทศ (ต่อท้าย system prompt). */
+	private static function foreign_rules() {
+		return "\n\nโหมดข่าวจากลิงก์ (เนื้อหาใน <brief> คือข่าวต้นฉบับจากเว็บอื่น ส่วนใหญ่เป็นภาษาอังกฤษหรือภาษาอื่น):\n"
+			. "- เรียบเรียงใหม่เป็นภาษาไทยด้วยสำนวนของเว็บ เล่าเป็นข่าวของเราเอง ห้ามแปลตรงทีละประโยค ห้ามคัดลอกประโยคยาว ๆ จากต้นฉบับ\n"
+			. "- ใช้เฉพาะข้อเท็จจริงที่อยู่ในข่าวต้นฉบับ ไม่ต้องเก็บทุกรายละเอียด เลือกประเด็นที่คนไทยสนใจ ข้ามข้อความโฆษณา เมนู หรือส่วนที่ไม่ใช่ตัวข่าว\n"
+			. "- intro ต้องบอกชัดว่าเป็นข่าวจากต่างประเทศ และเป็นตลาดหรือประเทศไหน ห้ามสื่อว่ารถรุ่นนั้นจะขายหรือมีราคาในไทย ถ้าต้นฉบับไม่ได้บอก\n"
+			. "- หน่วย: แปลงเป็นหน่วยที่คนไทยคุ้น (ไมล์ -> กม., lb-ft -> นิวตันเมตร, hp/PS -> แรงม้า) ใส่ตัวเลขเดิมในวงเล็บได้ ระยะทางวิ่งให้บอกมาตรฐานการวัด (EPA, WLTP, CLTC) ถ้าต้นฉบับระบุ\n"
+			. "- ราคา: คงสกุลเงินเดิม (เช่น 189,800 หยวน, 42,990 ดอลลาร์สหรัฐ) ห้ามแปลงเป็นเงินบาทเอง\n"
+			. "- ชื่อคน บริษัท และรุ่นรถ ใช้ตามต้นฉบับ ไม่ต้องทับศัพท์\n"
+			. "- ไม่ต้องเขียนเครดิตหรือลิงก์ที่มาในเนื้อหา ระบบจะใส่ให้อัตโนมัติท้ายบทความ\n"
+			. "- review_notes: ใส่สิ่งที่แอดมินควรตรวจ เช่น ตัวเลขสำคัญที่ควรเทียบกับต้นฉบับ และรุ่นนี้มีขายหรือมีแผนเข้าไทยหรือยัง";
+	}
+
+	/**
+	 * เรียก Claude ด้วย structured output แล้วคืน array ตาม schema หรือ WP_Error ภาษาไทย.
+	 * Opus / Sonnet 5.5 ใส่ fallbacks "default" (ถ้าตัวกรองปฏิเสธ ให้ API ส่งต่อไปโมเดลสำรองเอง) ถ้า API ไม่รับให้ลองใหม่โดยไม่ใส่.
+	 */
+	private static function claude_json( $s, $model, $effort, $system, $user, $schema, $max_tokens ) {
+		$body    = array(
+			'model'         => $model,
+			'max_tokens'    => $max_tokens,
+			'system'        => $system,
+			'messages'      => array( array( 'role' => 'user', 'content' => $user ) ),
+			'output_config' => array(
+				'effort' => $effort,
+				'format' => array( 'type' => 'json_schema', 'schema' => $schema ),
+			),
+		);
+		$headers = array(
+			'x-api-key'         => $s['anthropic_key'],
+			'anthropic-version' => self::API_VER,
+			'content-type'      => 'application/json',
+		);
+		if ( 'claude-haiku-5-5' !== $model ) {
+			$body['fallbacks']         = 'default';
+			$headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+		}
+		$res = self::claude_call( $body, $headers );
+		if ( is_wp_error( $res ) && 'mzai_fallback' === $res->get_error_code() ) {
+			unset( $body['fallbacks'], $headers['anthropic-beta'] );
+			$res = self::claude_call( $body, $headers );
+		}
+		return $res;
+	}
+
 	/** เรียก Claude Messages API แล้วคืนค่า JSON ของบทความ หรือ WP_Error ภาษาไทย. */
 	private static function claude_call( $body, $headers ) {
 		$r = wp_remote_post(
@@ -793,7 +1139,7 @@ final class MZ_AI_Writer {
 			)
 		);
 		if ( is_wp_error( $r ) ) {
-			return new WP_Error( 'mzai', 'เชื่อมต่อ Claude ไม่ได้: ' . $r->get_error_message() );
+			return new WP_Error( 'mzai', 'เชื่อมต่อ AI Writer ไม่ได้: ' . $r->get_error_message() );
 		}
 		$code = wp_remote_retrieve_response_code( $r );
 		$j    = json_decode( wp_remote_retrieve_body( $r ), true );
@@ -803,20 +1149,20 @@ final class MZ_AI_Writer {
 				return new WP_Error( 'mzai_fallback', $msg );
 			}
 			$th = array(
-				401 => 'API key ของ Claude ไม่ถูกต้อง',
-				402 => 'เครดิต Claude หมด กรุณาเติมเงินที่ platform.claude.com',
+				401 => 'API key ของ AI Writer ไม่ถูกต้อง (ตรวจในหน้าตั้งค่า)',
+				402 => 'เครดิต AI หมด แจ้งผู้ดูแลเว็บให้เติมเครดิต',
 				403 => 'API key นี้ไม่มีสิทธิ์ใช้โมเดลที่เลือก',
 				429 => 'เรียกใช้ถี่เกินไปหรือเกินวงเงิน รอสักครู่แล้วลองใหม่',
-				529 => 'Claude มีผู้ใช้หนาแน่น ลองใหม่อีกครั้ง',
+				529 => 'AI Writer มีผู้ใช้หนาแน่น ลองใหม่อีกครั้ง',
 			);
 			if ( 400 === $code && false !== stripos( $msg, 'credit' ) ) {
-				return new WP_Error( 'mzai', 'เครดิต Claude หมด กรุณาเติมเงินที่ platform.claude.com' );
+				return new WP_Error( 'mzai', 'เครดิต AI หมด แจ้งผู้ดูแลเว็บให้เติมเครดิต' );
 			}
-			return new WP_Error( 'mzai', ( isset( $th[ $code ] ) ? $th[ $code ] . ' — ' : 'Claude แจ้งข้อผิดพลาด: ' ) . $msg );
+			return new WP_Error( 'mzai', ( isset( $th[ $code ] ) ? $th[ $code ] . ' — ' : 'AI Writer แจ้งข้อผิดพลาด: ' ) . $msg );
 		}
 		$stop = isset( $j['stop_reason'] ) ? $j['stop_reason'] : '';
 		if ( 'refusal' === $stop ) {
-			return new WP_Error( 'mzai', 'Claude ปฏิเสธเนื้อหานี้ ลองปรับข้อมูลที่ให้ไป' );
+			return new WP_Error( 'mzai', 'AI Writer ไม่สามารถเขียนเนื้อหานี้ได้ ลองปรับข้อมูลที่ให้ไป' );
 		}
 		if ( 'max_tokens' === $stop ) {
 			return new WP_Error( 'mzai', 'บทความยาวเกินไปจนถูกตัด ลองเลือกความยาวสั้นลง' );
@@ -829,9 +1175,497 @@ final class MZ_AI_Writer {
 		}
 		$a = json_decode( $text, true );
 		if ( ! is_array( $a ) ) {
-			return new WP_Error( 'mzai', 'อ่านผลลัพธ์จาก Claude ไม่ได้ ลองกดอีกครั้ง' );
+			return new WP_Error( 'mzai', 'อ่านผลลัพธ์จาก AI Writer ไม่ได้ ลองกดอีกครั้ง' );
 		}
 		return $a;
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* ข่าวจากลิงก์: ดึงเนื้อข่าวต้นฉบับ                                     */
+	/* ------------------------------------------------------------------ */
+
+	/** คืน URL http(s) ที่สะอาด หรือ '' ถ้าไม่ใช่ลิงก์เว็บ. */
+	private static function clean_url( $url ) {
+		$url    = esc_url_raw( trim( (string) $url ), array( 'http', 'https' ) );
+		$scheme = $url ? wp_parse_url( $url, PHP_URL_SCHEME ) : '';
+		return in_array( $scheme, array( 'http', 'https' ), true ) && wp_parse_url( $url, PHP_URL_HOST ) ? $url : '';
+	}
+
+	private static function host_name( $url ) {
+		return preg_replace( '/^www\./i', '', (string) wp_parse_url( $url, PHP_URL_HOST ) );
+	}
+
+	public static function ajax_fetch() {
+		self::guard();
+		if ( '1' !== self::feature( 'foreign_news' ) ) {
+			wp_send_json_error( 'โหมดข่าวจากลิงก์ถูกปิดอยู่' );
+		}
+		$url = isset( $_POST['url'] ) ? self::clean_url( wp_unslash( $_POST['url'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( ! $url ) {
+			wp_send_json_error( 'ลิงก์ไม่ถูกต้อง ต้องขึ้นต้นด้วย http:// หรือ https://' );
+		}
+		$got = self::fetch_article( $url );
+		if ( is_wp_error( $got ) ) {
+			wp_send_json_error( $got->get_error_message() );
+		}
+		wp_send_json_success( $got );
+	}
+
+	/**
+	 * ดึงหน้าข่าวแล้วแยกหัวข้อ ชื่อเว็บ วันที่ และเนื้อข่าวเป็นข้อความล้วน.
+	 * ใช้ wp_safe_remote_get (กันการยิงเข้าเครือข่ายภายใน) ไม่รันสคริปต์ของหน้าเว็บ ดังนั้นเว็บที่ต้องใช้ JavaScript หรือล็อกอินจะดึงไม่ได้.
+	 */
+	public static function fetch_article( $url ) {
+		$r = wp_safe_remote_get(
+			$url,
+			array(
+				'timeout'             => 25,
+				'redirection'         => 5,
+				'limit_response_size' => 4 * MB_IN_BYTES,
+				'user-agent'          => 'Mozilla/5.0 (compatible; MZThailandWriter/1.2; +' . home_url( '/' ) . ')',
+				'headers'             => array(
+					'Accept'          => 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+					'Accept-Language' => 'en;q=0.9,th;q=0.8,*;q=0.5',
+				),
+			)
+		);
+		if ( is_wp_error( $r ) ) {
+			return new WP_Error( 'mzai', 'เชื่อมต่อเว็บต้นทางไม่ได้ (' . $r->get_error_message() . ')' );
+		}
+		$code = (int) wp_remote_retrieve_response_code( $r );
+		if ( 200 !== $code ) {
+			$why = in_array( $code, array( 401, 403, 429, 451 ), true ) ? 'เว็บนี้ไม่อนุญาตให้ดึงอัตโนมัติ' : 'เว็บตอบกลับ';
+			return new WP_Error( 'mzai', $why . ' (HTTP ' . $code . ')' );
+		}
+		$type = (string) wp_remote_retrieve_header( $r, 'content-type' );
+		if ( $type && false === stripos( $type, 'html' ) ) {
+			return new WP_Error( 'mzai', 'ลิงก์นี้ไม่ใช่หน้าเว็บข่าว (' . sanitize_text_field( $type ) . ')' );
+		}
+		$a = self::extract_article( wp_remote_retrieve_body( $r ), $type );
+		if ( mb_strlen( $a['text'] ) < 300 ) {
+			return new WP_Error( 'mzai', 'หาเนื้อข่าวในหน้านี้ไม่เจอ (เว็บอาจต้องล็อกอิน หรือโหลดเนื้อหาด้วย JavaScript)' );
+		}
+		$note = '';
+		if ( mb_strlen( $a['text'] ) > self::SOURCE_MAX ) {
+			$a['text'] = rtrim( mb_substr( $a['text'], 0, self::SOURCE_MAX ) ) . ' …';
+			$note      = 'ข่าวยาวมาก ตัดส่วนท้ายเหลือ ' . number_format_i18n( self::SOURCE_MAX ) . ' ตัวอักษร';
+		}
+		return array(
+			'url'   => $url,
+			'title' => mb_substr( $a['title'], 0, 300 ),
+			'site'  => mb_substr( $a['site'] ? $a['site'] : self::host_name( $url ), 0, 80 ),
+			'date'  => $a['date'],
+			'text'  => $a['text'],
+			'chars' => number_format_i18n( mb_strlen( $a['text'] ) ),
+			'note'  => $note,
+		);
+	}
+
+	/** แยกเนื้อข่าวจาก HTML: ใช้ articleBody ใน JSON-LD ก่อน ถ้าไม่มีเลือกกล่องที่มีย่อหน้ามากที่สุด. */
+	public static function extract_article( $html, $content_type = '' ) {
+		$out  = array( 'title' => '', 'site' => '', 'date' => '', 'text' => '' );
+		$html = (string) $html;
+		if ( '' === $html || ! class_exists( 'DOMDocument' ) ) {
+			return $out;
+		}
+		$charset = '';
+		if ( preg_match( '/charset=["\']?([\w-]+)/i', $content_type, $m ) || preg_match( '/<meta[^>]+charset=["\']?([\w-]+)/i', substr( $html, 0, 4096 ), $m ) ) {
+			$charset = strtoupper( $m[1] );
+		}
+		if ( $charset && 'UTF-8' !== $charset && 'UTF8' !== $charset ) {
+			// เว็บไทยรุ่นเก่าใช้ TIS-620 / windows-874 ซึ่ง mbstring ไม่รู้จัก จึงใช้ iconv ก่อน.
+			$conv = function_exists( 'iconv' ) ? @iconv( $charset, 'UTF-8//IGNORE', $html ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false === $conv && function_exists( 'mb_convert_encoding' ) && in_array( $charset, array_map( 'strtoupper', mb_list_encodings() ), true ) ) {
+				$conv = mb_convert_encoding( $html, 'UTF-8', $charset );
+			}
+			if ( false !== $conv && '' !== $conv ) {
+				// ลบการประกาศ charset เดิม ไม่ให้ libxml ถอดรหัสซ้ำ.
+				$html = preg_replace( '/(<meta[^>]+)charset=(["\']?)[\w-]+\2/i', '$1', $conv );
+			}
+		}
+		$prev = libxml_use_internal_errors( true );
+		$doc  = new DOMDocument();
+		$doc->loadHTML( '<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $prev );
+		$xp = new DOMXPath( $doc );
+
+		$meta = function ( $names ) use ( $xp ) {
+			foreach ( (array) $names as $n ) {
+				$q = $xp->query( '//meta[@property="' . $n . '" or @name="' . $n . '"]/@content' );
+				if ( $q && $q->length && '' !== trim( $q->item( 0 )->nodeValue ) ) {
+					return trim( $q->item( 0 )->nodeValue );
+				}
+			}
+			return '';
+		};
+		$clean = function ( $t ) {
+			$t = html_entity_decode( wp_strip_all_tags( (string) $t ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			return trim( preg_replace( '/[ \t\x{00A0}]+/u', ' ', $t ) );
+		};
+
+		$out['title'] = $clean( $meta( array( 'og:title', 'twitter:title' ) ) );
+		if ( '' === $out['title'] ) {
+			$h = $xp->query( '//h1' );
+			$t = $xp->query( '//title' );
+			$out['title'] = $clean( $h && $h->length ? $h->item( 0 )->textContent : ( $t && $t->length ? $t->item( 0 )->textContent : '' ) );
+		}
+		$out['site'] = $clean( $meta( 'og:site_name' ) );
+		$date        = $meta( array( 'article:published_time', 'og:article:published_time', 'datePublished', 'pubdate' ) );
+
+		// 1) JSON-LD articleBody (เว็บข่าวส่วนใหญ่ใส่ไว้ให้ Google).
+		$body  = '';
+		$walk  = function ( $node ) use ( &$walk, &$body, &$date ) {
+			if ( ! is_array( $node ) ) {
+				return;
+			}
+			if ( isset( $node['articleBody'] ) && is_string( $node['articleBody'] ) && mb_strlen( $node['articleBody'] ) > mb_strlen( $body ) ) {
+				$body = $node['articleBody'];
+				if ( ! $date && ! empty( $node['datePublished'] ) && is_string( $node['datePublished'] ) ) {
+					$date = $node['datePublished'];
+				}
+			}
+			foreach ( $node as $v ) {
+				if ( is_array( $v ) ) {
+					$walk( $v );
+				}
+			}
+		};
+		foreach ( $xp->query( '//script[@type="application/ld+json"]' ) as $sc ) {
+			$walk( json_decode( trim( $sc->textContent ), true ) );
+		}
+		if ( ! $date ) {
+			$t    = $xp->query( '//time[@datetime]/@datetime' );
+			$date = $t && $t->length ? $t->item( 0 )->nodeValue : '';
+		}
+		$ts          = $date ? strtotime( $date ) : false;
+		$out['date'] = $ts ? wp_date( 'j M Y', $ts ) : '';
+
+		$body = $clean( $body );
+		if ( mb_strlen( $body ) >= 500 ) {
+			$out['text'] = preg_replace( "/\n{3,}/", "\n\n", $body );
+			return $out;
+		}
+
+		// 2) ตัดส่วนที่ไม่ใช่ตัวข่าว แล้วเลือกกล่องที่มีข้อความในย่อหน้ามากที่สุด.
+		$junk = array();
+		foreach ( $xp->query( '//script|//style|//noscript|//nav|//header|//footer|//aside|//form|//iframe|//svg|//button|//template' ) as $n ) {
+			$junk[] = $n;
+		}
+		foreach ( $xp->query( '//*[@class or @id]' ) as $n ) {
+			$ci = $n->getAttribute( 'class' ) . ' ' . $n->getAttribute( 'id' );
+			if ( preg_match( '/(^|[\s_-])(comments?|related|newsletter|share|sharing|social|ads?|advert\w*|promo|subscribe|cookie\w*|sidebar|recommended|popular|trending|breadcrumbs?)([\s_-]|$)/i', $ci ) && 'body' !== $n->nodeName && 'article' !== $n->nodeName ) {
+				$junk[] = $n;
+			}
+		}
+		foreach ( $junk as $n ) {
+			if ( $n->parentNode ) {
+				$n->parentNode->removeChild( $n );
+			}
+		}
+		$best  = null;
+		$score = 0;
+		foreach ( $xp->query( '//*[@itemprop="articleBody"]|//article|//main|//body' ) as $c ) {
+			$len = 0;
+			foreach ( $xp->query( './/p', $c ) as $p ) {
+				$len += mb_strlen( trim( $p->textContent ) );
+			}
+			// ให้ article/articleBody ชนะ body ถ้าข้อความใกล้เคียงกัน.
+			$len = 'body' === $c->nodeName ? $len * 0.8 : $len;
+			if ( $len > $score ) {
+				$score = $len;
+				$best  = $c;
+			}
+		}
+		if ( ! $best ) {
+			return $out;
+		}
+		$lines = array();
+		foreach ( $xp->query( './/p|.//h2|.//h3|.//li[not(.//p)]|.//blockquote[not(.//p)]', $best ) as $n ) {
+			$t = $clean( $n->textContent );
+			$t = preg_replace( '/\s+/u', ' ', $t );
+			$h = in_array( $n->nodeName, array( 'h2', 'h3' ), true );
+			if ( '' === $t || ( ! $h && mb_strlen( $t ) < 25 ) ) {
+				continue;
+			}
+			$t = $h ? '## ' . $t : ( 'li' === $n->nodeName ? '- ' . $t : $t );
+			if ( end( $lines ) !== $t ) {
+				$lines[] = $t;
+			}
+		}
+		$out['text'] = implode( "\n\n", $lines );
+		return $out;
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* เทรนด์วันนี้                                                          */
+	/* ------------------------------------------------------------------ */
+
+	/** แปลงข้อความตั้งค่า "ชื่อ | URL" (บรรทัดละแหล่ง) เป็น array ของ name/url (สูงสุด 12 แหล่ง). */
+	public static function parse_feeds( $text ) {
+		$out = array();
+		foreach ( preg_split( '/\r\n|\r|\n/', (string) $text ) as $line ) {
+			$line = trim( $line );
+			if ( '' === $line || '#' === $line[0] ) {
+				continue;
+			}
+			$parts = array_map( 'trim', explode( '|', $line, 2 ) );
+			$url   = self::clean_url( count( $parts ) > 1 ? $parts[1] : $parts[0] );
+			if ( ! $url ) {
+				continue;
+			}
+			$name  = count( $parts ) > 1 ? sanitize_text_field( $parts[0] ) : self::host_name( $url );
+			$out[] = array( 'name' => mb_substr( $name ? $name : self::host_name( $url ), 0, 60 ), 'url' => $url );
+		}
+		return array_slice( $out, 0, 12 );
+	}
+
+	/** ดึง RSS/Atom ทุกแหล่ง คืน array( items, ok, failed ) ข่าวไม่เกิน 2 วัน แหล่งละไม่เกิน 15 ข่าว. */
+	private static function collect_feeds( $feeds ) {
+		$items  = array();
+		$ok     = array();
+		$failed = array();
+		$cut    = time() - 2 * DAY_IN_SECONDS;
+		foreach ( $feeds as $fi => $f ) {
+			$r = wp_safe_remote_get( $f['url'], array( 'timeout' => 15, 'limit_response_size' => 3 * MB_IN_BYTES, 'user-agent' => 'Mozilla/5.0 (compatible; MZThailandWriter/1.2; +' . home_url( '/' ) . ')' ) );
+			if ( is_wp_error( $r ) || 200 !== (int) wp_remote_retrieve_response_code( $r ) ) {
+				$failed[] = $f['name'];
+				continue;
+			}
+			$prev = libxml_use_internal_errors( true );
+			$xml  = simplexml_load_string( wp_remote_retrieve_body( $r ), 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA );
+			libxml_clear_errors();
+			libxml_use_internal_errors( $prev );
+			if ( ! $xml ) {
+				$failed[] = $f['name'];
+				continue;
+			}
+			$entries = isset( $xml->channel->item ) ? $xml->channel->item : ( isset( $xml->entry ) ? $xml->entry : array() );
+			$n       = 0;
+			foreach ( $entries as $e ) {
+				if ( $n >= 15 ) {
+					break;
+				}
+				$title = trim( html_entity_decode( wp_strip_all_tags( (string) $e->title ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				if ( '' === $title ) {
+					continue;
+				}
+				$link = (string) $e->link;
+				if ( '' === $link && isset( $e->link['href'] ) ) {
+					$link = (string) $e->link['href']; // Atom.
+				}
+				$date = (string) ( $e->pubDate ? $e->pubDate : ( $e->published ? $e->published : $e->updated ) );
+				$ts   = $date ? strtotime( $date ) : 0;
+				if ( $ts && $ts < $cut ) {
+					continue;
+				}
+				$desc    = (string) ( $e->description ? $e->description : $e->summary );
+				$extra   = '';
+				$src     = $f['name'];
+				$direct  = true;
+				$ns      = $e->getNamespaces( true );
+				$ht      = isset( $ns['ht'] ) ? $e->children( $ns['ht'] ) : null;
+				if ( $ht && isset( $ht->approx_traffic ) ) {
+					// Google Trends: ใช้หัวข้อข่าวและลิงก์ข่าวจริงที่แนบมา แทนลิงก์หน้า Trends.
+					$extra = 'คนค้นหา ' . (string) $ht->approx_traffic;
+					$news  = array();
+					$link  = '';
+					foreach ( $ht->news_item as $ni ) {
+						$news[] = trim( (string) $ni->news_item_title ) . ' (' . trim( (string) $ni->news_item_source ) . ')';
+						if ( ! $link ) {
+							$link = (string) $ni->news_item_url;
+						}
+					}
+					$desc = implode( ' / ', array_slice( $news, 0, 3 ) );
+				}
+				if ( isset( $e->source ) && false !== strpos( $link, 'news.google.' ) ) {
+					$src    = trim( (string) $e->source ); // Google News: ลิงก์เป็นตัว redirect ของ Google ดึงเนื้อข่าวตรงไม่ได้.
+					$direct = false;
+				}
+				$link = self::clean_url( $link );
+				$desc = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( wp_strip_all_tags( $desc ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+				$items[ 's' . $fi . 'i' . $n ] = array(
+					'feed'   => $f['name'],
+					'source' => mb_substr( $src, 0, 60 ),
+					'title'  => mb_substr( $title, 0, 200 ),
+					'desc'   => mb_substr( $desc, 0, 220 ),
+					'extra'  => $extra,
+					'date'   => $ts ? wp_date( 'j M H:i', $ts ) : '',
+					'url'    => $link,
+					'direct' => $direct && (bool) $link,
+				);
+				$n++;
+			}
+			$ok[] = $f['name'];
+		}
+		return array( $items, $ok, $failed );
+	}
+
+	private static function trends_schema() {
+		$str = array( 'type' => 'string' );
+		return array(
+			'type'                 => 'object',
+			'properties'           => array(
+				'summary' => $str,
+				'topics'  => array(
+					'type'  => 'array',
+					'items' => array(
+						'type'                 => 'object',
+						'properties'           => array(
+							'title_th'   => $str,
+							'angle'      => $str,
+							'why'        => $str,
+							'kind'       => array( 'type' => 'string', 'enum' => array( 'foreign', 'thai' ) ),
+							'priority'   => array( 'type' => 'string', 'enum' => array( 'high', 'medium' ) ),
+							'source_ids' => array( 'type' => 'array', 'items' => $str ),
+						),
+						'required'             => array( 'title_th', 'angle', 'why', 'kind', 'priority', 'source_ids' ),
+						'additionalProperties' => false,
+					),
+				),
+			),
+			'required'             => array( 'summary', 'topics' ),
+			'additionalProperties' => false,
+		);
+	}
+
+	/** ดึงแหล่งข่าวแล้วให้ Claude เสนอหัวข้อ บันทึกลง option mz_ai_trends. คืน array ที่บันทึก หรือ WP_Error. */
+	public static function run_trends() {
+		$s = self::settings();
+		if ( ! $s['anthropic_key'] ) {
+			return new WP_Error( 'mzai', 'ยังไม่ได้ใส่ API key ของ AI Writer ในหน้าตั้งค่า' );
+		}
+		list( $items, $ok, $failed ) = self::collect_feeds( self::parse_feeds( $s['trend_feeds'] ) );
+		if ( ! $items ) {
+			return new WP_Error( 'mzai', 'ดึงข้อมูลจากแหล่งเทรนด์ไม่ได้เลย' . ( $failed ? ' (' . implode( ', ', $failed ) . ')' : '' ) . ' ลองใหม่ภายหลัง' );
+		}
+		$list = '';
+		foreach ( $items as $id => $it ) {
+			$list .= "[{$id}] ({$it['feed']}" . ( $it['source'] !== $it['feed'] ? ' / ' . $it['source'] : '' ) . ( $it['date'] ? ', ' . $it['date'] : '' ) . ( $it['extra'] ? ', ' . $it['extra'] : '' ) . ") {$it['title']}" . ( $it['desc'] ? ' — ' . $it['desc'] : '' ) . "\n";
+		}
+		$recent = get_posts( array( 'numberposts' => 30, 'post_status' => array( 'publish', 'draft', 'future', 'pending' ), 'fields' => 'ids', 'suppress_filters' => false ) );
+		$titles = implode( "\n", array_map( function ( $id ) {
+			return '- ' . get_the_title( $id );
+		}, $recent ) );
+
+		$system = "คุณคือบรรณาธิการข่าวของเว็บไซต์ภาษาไทย ทำหน้าที่คัดเรื่องที่ควรเขียนวันนี้จากรายการข่าวและเทรนด์การค้นหาที่ให้มา\n\n"
+			. "แนวของเว็บ: " . $s['style'] . "\n\n"
+			. "หลักการ:\n"
+			. "- เลือก 6-8 หัวข้อ เฉพาะเรื่องรถยนต์ รถไฟฟ้า มอเตอร์ไซค์ อุตสาหกรรมยานยนต์ การขับขี่ หรือค่าใช้จ่ายของคนใช้รถ เท่านั้น ข้ามเรื่องอื่นในเทรนด์ Google\n"
+			. "- ให้น้ำหนักกับสิ่งที่คนไทยสนใจ: แบรนด์ที่ขายในไทย รถยนต์ไฟฟ้าจีน ราคา โปรโมชัน รุ่นใหม่ที่อาจเข้าไทย กฎหมายและภาษีรถ\n"
+			. "- ถ้าหลายแหล่งพูดเรื่องเดียวกัน ให้รวมเป็นหัวข้อเดียวและใส่ทุก id ใน source_ids\n"
+			. "- ห้ามเสนอเรื่องที่ซ้ำกับบทความที่เว็บมีแล้ว (รายการใน <recent_posts>)\n"
+			. "- title_th: พาดหัวภาษาไทยที่เสนอให้เขียน ไม่เกิน 90 ตัวอักษร ห้ามใส่ตัวเลขหรือข้อเท็จจริงที่ไม่มีในข้อมูล\n"
+			. "- angle: 1 ประโยค บอกมุมเขียนที่เหมาะกับผู้อ่านไทย\n"
+			. "- why: 1 ประโยค บอกสัญญาณจากข้อมูล เช่น ติดเทรนด์ค้นหาในไทย หลายสำนักข่าวรายงาน หรือเป็นรุ่นที่อาจเข้าไทย\n"
+			. "- kind: foreign ถ้าแหล่งหลักเป็นเว็บข่าวต่างประเทศ, thai ถ้าเป็นกระแสหรือข่าวในไทย\n"
+			. "- priority: high เฉพาะ 2-3 เรื่องที่น่าเขียนที่สุด\n"
+			. "- source_ids: id ในวงเล็บเหลี่ยมจากรายการเท่านั้น เรียงจากแหล่งหลัก\n"
+			. "- summary: 1-2 ประโยค สรุปภาพรวมกระแสรถวันนี้\n"
+			. "- ถ้าไม่มีเรื่องรถที่น่าสนใจเลย ให้ topics เป็น array ว่าง";
+		$user   = 'วันนี้: ' . wp_date( 'j F Y' ) . "\n\n<items>\n{$list}</items>\n\n<recent_posts>\n{$titles}\n</recent_posts>";
+
+		$res = self::claude_json( $s, $s['trends_model'], 'low', $system, $user, self::trends_schema(), 8000 );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		$topics = array();
+		foreach ( array_slice( isset( $res['topics'] ) ? (array) $res['topics'] : array(), 0, 10 ) as $tp ) {
+			if ( empty( $tp['title_th'] ) ) {
+				continue;
+			}
+			$src = array();
+			foreach ( (array) $tp['source_ids'] as $sid ) {
+				$sid = (string) $sid;
+				if ( isset( $items[ $sid ] ) && $items[ $sid ]['url'] && count( $src ) < 3 ) {
+					$src[] = array(
+						'name'   => $items[ $sid ]['source'],
+						'url'    => $items[ $sid ]['url'],
+						'direct' => $items[ $sid ]['direct'],
+					);
+				}
+			}
+			$topics[] = array(
+				'title_th' => sanitize_text_field( $tp['title_th'] ),
+				'angle'    => sanitize_text_field( $tp['angle'] ),
+				'why'      => sanitize_text_field( $tp['why'] ),
+				'kind'     => 'foreign' === $tp['kind'] ? 'foreign' : 'thai',
+				'priority' => 'high' === $tp['priority'] ? 'high' : 'medium',
+				'sources'  => $src,
+			);
+		}
+		$data = array(
+			't'       => time(),
+			'summary' => sanitize_text_field( isset( $res['summary'] ) ? $res['summary'] : '' ),
+			'topics'  => $topics,
+			'model'   => $s['trends_model'],
+			'ok'      => $ok,
+			'failed'  => $failed,
+		);
+		update_option( self::TRENDS, $data, false );
+		return $data;
+	}
+
+	/** วันนี้ (ตามเวลาของเว็บ) ดึงเทรนด์ไปแล้วหรือยัง: จำกัดวันละ 1 ครั้งทั้งกดเองและอัตโนมัติ. */
+	private static function trends_today( $d = null ) {
+		$d = null === $d ? get_option( self::TRENDS ) : $d;
+		return is_array( $d ) && ! empty( $d['t'] ) && wp_date( 'Y-m-d' ) === wp_date( 'Y-m-d', (int) $d['t'] );
+	}
+
+	/** ข้อมูลเทรนด์ล่าสุดสำหรับหน้าเขียน (null ถ้ายังไม่เคยดึง). */
+	public static function trends_payload() {
+		$d = get_option( self::TRENDS );
+		if ( ! is_array( $d ) || empty( $d['t'] ) ) {
+			return null;
+		}
+		$today = wp_date( 'Y-m-d' ) === wp_date( 'Y-m-d', $d['t'] );
+		return array(
+			'when'    => ( $today ? 'วันนี้ ' : wp_date( 'j M ', $d['t'] ) ) . wp_date( 'H:i', $d['t'] ) . ' น.',
+			'feeds'   => count( (array) $d['ok'] ) . ' แหล่ง' . ( ! empty( $d['failed'] ) ? ' (ดึงไม่ได้: ' . implode( ', ', (array) $d['failed'] ) . ')' : '' ),
+			'summary' => $d['summary'],
+			'topics'  => $d['topics'],
+			'today'   => $today,
+		);
+	}
+
+	public static function ajax_trends() {
+		self::guard();
+		if ( 'off' === self::feature( 'trends' ) ) {
+			wp_send_json_error( 'เทรนด์วันนี้ถูกปิดอยู่' );
+		}
+		$d = get_option( self::TRENDS );
+		if ( self::trends_today( $d ) ) {
+			wp_send_json_error( 'วันนี้ดึงเทรนด์ไปแล้วเมื่อ ' . wp_date( 'H:i', $d['t'] ) . ' น. (ดึงได้วันละ 1 ครั้ง) ดึงใหม่ได้พรุ่งนี้' );
+		}
+		if ( get_transient( 'mz_ai_trends_lock' ) ) {
+			wp_send_json_error( 'กำลังดึงเทรนด์อยู่ รอสักครู่แล้วรีเฟรชหน้า' );
+		}
+		set_transient( 'mz_ai_trends_lock', 1, 300 );
+		$res = self::run_trends();
+		delete_transient( 'mz_ai_trends_lock' );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( $res->get_error_message() );
+		}
+		wp_send_json_success( self::trends_payload() );
+	}
+
+	/** wp-cron ทุกเช้า: ทำงานเฉพาะโหมดอัตโนมัติ และเมื่อ AI เขียนบทความไม่ได้ถูกปิดใน Package Control. */
+	public static function cron_trends() {
+		if ( 'auto' !== self::feature( 'trends' ) ) {
+			return;
+		}
+		if ( class_exists( 'MZ_Control_Panel' ) && is_callable( array( 'MZ_Control_Panel', 'ai_level' ) ) && 'off' === MZ_Control_Panel::ai_level() ) {
+			return;
+		}
+		if ( get_transient( 'mz_ai_trends_lock' ) || self::trends_today() ) {
+			return; // วันนี้ดึงไปแล้ว (เช่น กดเองก่อน 06:00) ไม่ดึงซ้ำ.
+		}
+		set_transient( 'mz_ai_trends_lock', 1, 300 );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 330 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		}
+		self::run_trends();
+		delete_transient( 'mz_ai_trends_lock' );
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -913,13 +1747,13 @@ final class MZ_AI_Writer {
 			$r = $try( $body );
 		}
 		if ( is_wp_error( $r ) ) {
-			return new WP_Error( 'mzai', 'เชื่อมต่อ Gemini ไม่ได้: ' . $r->get_error_message() );
+			return new WP_Error( 'mzai', 'เชื่อมต่อระบบสร้างภาพไม่ได้: ' . $r->get_error_message() );
 		}
 		$code = wp_remote_retrieve_response_code( $r );
 		$j    = json_decode( wp_remote_retrieve_body( $r ), true );
 		if ( 200 !== $code ) {
 			$msg = isset( $j['error']['message'] ) ? $j['error']['message'] : 'HTTP ' . $code;
-			return new WP_Error( 'mzai', 'Gemini แจ้งข้อผิดพลาด: ' . $msg );
+			return new WP_Error( 'mzai', 'ระบบสร้างภาพแจ้งข้อผิดพลาด: ' . $msg );
 		}
 		foreach ( (array) ( isset( $j['candidates'][0]['content']['parts'] ) ? $j['candidates'][0]['content']['parts'] : array() ) as $part ) {
 			$inline = isset( $part['inlineData'] ) ? $part['inlineData'] : ( isset( $part['inline_data'] ) ? $part['inline_data'] : null );
@@ -933,23 +1767,23 @@ final class MZ_AI_Writer {
 			}
 		}
 		$why = isset( $j['candidates'][0]['finishReason'] ) ? ' (' . $j['candidates'][0]['finishReason'] . ')' : '';
-		return new WP_Error( 'mzai', 'Gemini ไม่ได้ส่งภาพกลับมา' . $why );
+		return new WP_Error( 'mzai', 'AI Writer สร้างภาพไม่สำเร็จ' . $why );
 	}
 
 	private static function unsplash_image( $s, $query, $i ) {
 		$h = array( 'Authorization' => 'Client-ID ' . $s['unsplash_key'], 'Accept-Version' => 'v1' );
 		$r = wp_remote_get( add_query_arg( array( 'query' => rawurlencode( $query ), 'orientation' => 'landscape', 'per_page' => 10, 'content_filter' => 'high' ), 'https://api.unsplash.com/search/photos' ), array( 'timeout' => 30, 'headers' => $h ) );
 		if ( is_wp_error( $r ) ) {
-			return new WP_Error( 'mzai', 'เชื่อมต่อ Unsplash ไม่ได้: ' . $r->get_error_message() );
+			return new WP_Error( 'mzai', 'เชื่อมต่อคลังภาพไม่ได้: ' . $r->get_error_message() );
 		}
 		$j = json_decode( wp_remote_retrieve_body( $r ), true );
 		if ( 200 !== wp_remote_retrieve_response_code( $r ) || empty( $j['results'] ) ) {
-			return new WP_Error( 'mzai', 'ไม่พบภาพใน Unsplash สำหรับ "' . $query . '"' );
+			return new WP_Error( 'mzai', 'ไม่พบภาพในคลังภาพสำหรับ "' . $query . '"' );
 		}
 		$p   = $j['results'][ $i % count( $j['results'] ) ];
 		$img = wp_remote_get( add_query_arg( array( 'w' => 1600, 'q' => 80, 'fm' => 'jpg' ), $p['urls']['raw'] ), array( 'timeout' => 60 ) );
 		if ( is_wp_error( $img ) || 200 !== wp_remote_retrieve_response_code( $img ) ) {
-			return new WP_Error( 'mzai', 'ดาวน์โหลดภาพจาก Unsplash ไม่ได้' );
+			return new WP_Error( 'mzai', 'ดาวน์โหลดภาพจากคลังภาพไม่ได้' );
 		}
 		// ตามเงื่อนไข Unsplash: แจ้งการดาวน์โหลด และใส่เครดิตช่างภาพ.
 		if ( ! empty( $p['links']['download_location'] ) ) {
@@ -1049,7 +1883,7 @@ final class MZ_AI_Writer {
 			. "<!-- /wp:image -->\n\n";
 	}
 
-	private static function build_content( $a, $media ) {
+	private static function build_content( $a, $media, $ref = null ) {
 		$sections = (array) $a['sections'];
 		$inline   = array();
 		foreach ( $media as $i => $m ) {
@@ -1092,6 +1926,10 @@ final class MZ_AI_Writer {
 				$out .= self::p( $t );
 			}
 		}
+		if ( ! empty( $ref['url'] ) ) {
+			$out .= "<!-- wp:paragraph {\"className\":\"mz-source\"} -->\n<p class=\"mz-source\"><em>ที่มา: <a href=\"" . esc_url( $ref['url'] ) . '" target="_blank" rel="noopener nofollow">'
+				. esc_html( $ref['name'] ? $ref['name'] : self::host_name( $ref['url'] ) ) . "</a></em></p>\n<!-- /wp:paragraph -->\n\n";
+		}
 		return trim( $out ) . "\n";
 	}
 
@@ -1107,7 +1945,7 @@ final class MZ_AI_Writer {
 			array(
 				'post_title'    => sanitize_text_field( $a['title'] ),
 				'post_name'     => sanitize_title( $a['slug_en'] ),
-				'post_content'  => self::build_content( $a, $media ),
+				'post_content'  => self::build_content( $a, $media, isset( $data['ref'] ) ? $data['ref'] : null ),
 				'post_excerpt'  => sanitize_text_field( $a['excerpt'] ),
 				'post_status'   => $status,
 				'post_type'     => 'post',
@@ -1128,6 +1966,9 @@ final class MZ_AI_Writer {
 		}
 		update_post_meta( $post_id, '_mz_ai_generated', $data['model'] );
 		update_post_meta( $post_id, '_mz_ai_seo_desc', sanitize_text_field( $a['seo_description'] ) );
+		if ( ! empty( $data['ref']['url'] ) ) {
+			update_post_meta( $post_id, '_mz_ai_source_url', esc_url_raw( $data['ref']['url'] ) );
+		}
 		$notes = array_values( array_filter( array_map( 'sanitize_text_field', (array) $a['review_notes'] ) ) );
 		update_post_meta( $post_id, '_mz_ai_review_notes', $notes );
 		delete_transient( 'mz_ai_job_' . $id );

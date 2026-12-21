@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ ส่วนหน้าแรก (YouTube / Facebook)
  * Description: เปิด/ปิด และเปลี่ยนลิงก์ช่อง YouTube / เพจ Facebook บนหน้าแรก จากเมนู wp-admin > ส่วนหน้าแรก
- * Version: 1.2.0
+ * Version: 1.3.0
  *
  * วางไว้ใน wp-content/mu-plugins/
  * เปิด/ปิด: ไม่ได้แก้วิดเจ็ต แค่ไม่แสดงวิดเจ็ตนั้นบนหน้าเว็บ (เนื้อหาวิดเจ็ตยังอยู่ครบ)
@@ -70,12 +70,13 @@ final class MZ_Home_Sections {
 		if ( ! self::parse_facebook( $url ) ) {
 			return $content;
 		}
-		$src  = add_query_arg(
+		$height = 600; // ความสูงฐานของกล่อง Facebook (ก่อนขยาย).
+		$src    = add_query_arg(
 			array(
 				'href'                  => rawurlencode( $url ),
 				'tabs'                  => 'timeline',
 				'width'                 => 500,
-				'height'                => 640,
+				'height'                => $height,
 				'small_header'          => 'false',
 				'adapt_container_width' => 'true',
 				'hide_cover'            => 'false',
@@ -84,11 +85,27 @@ final class MZ_Home_Sections {
 			),
 			'https://www.facebook.com/plugins/page.php'
 		);
+		$slug = self::fb_slug( $url );
+		$name = $slug ? '@' . $slug : 'เพจของเรา';
+		// กล่องของ Facebook กว้างได้สูงสุด 500px: สคริปต์ขยายทั้งกล่อง (scale) ให้เต็มความกว้างคอลัมน์ สูงสุด 1.45 เท่า
+		// ตัวอักษรจึงใหญ่ขึ้นตาม (ยังคมชัด) และกดลิงก์ในกล่องได้ตามปกติ. ไม่มี JS = กล่อง 500px กลางหน้าแบบเดิม.
 		$html = '<style>.mz-fbfeed.mz-fbfeed--embed{display:block!important}'
-			. '.mz-fbembed{display:flex;justify-content:center}'
-			. '.mz-fbembed iframe{display:block;width:100%;max-width:500px;height:640px;border:0;border-radius:14px;background:#fff;box-shadow:var(--mz-shadow)}</style>'
-			. '<div class="mz-fbembed"><iframe src="' . esc_url( $src ) . '" title="โพสต์ล่าสุดจาก Facebook" loading="lazy" scrolling="no" allow="encrypted-media; clipboard-write; web-share"></iframe></div>'
-			. '<script>(function(){var f=document.querySelectorAll(".mz-fbembed iframe");for(var i=0;i<f.length;i++){var w=Math.max(180,Math.min(500,Math.floor(f[i].parentNode.clientWidth)));if(w&&w<500){f[i].src=f[i].src.replace(/([?&]width=)\\d+/,"$1"+w);}}})();</script>';
+			. '.mz-fbembed{position:relative;overflow:hidden;border-radius:16px;background:#fff;box-shadow:var(--mz-shadow);max-width:725px;margin:0 auto}'
+			. '.mz-fbembed iframe{display:block;width:100%;max-width:500px;height:' . $height . 'px;border:0;margin:0 auto;transform-origin:50% 0}'
+			. '.mz-fbcta{box-sizing:border-box;display:flex;align-items:center;gap:14px;max-width:725px;margin:14px auto 0;padding:14px 16px;background:var(--mz-surface);border:1px solid var(--mz-border);border-radius:16px;box-shadow:var(--mz-shadow);color:var(--mz-text)}'
+			. '.mz-fbcta__icon{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#1877f2;color:#fff;font-size:22px}'
+			. '.mz-fbcta__txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}'
+			. '.mz-fbcta__txt b{font:600 17px/1.35 \'Prompt\',sans-serif;color:var(--mz-text)}'
+			. '.mz-fbcta__txt small{font:400 15px/1.45 \'Sarabun\',\'Prompt\',sans-serif;color:var(--mz-muted)}'
+			. '.mz-fbcta__btn{box-sizing:border-box;flex:none;display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:#1877f2;color:#fff!important;font:600 16px/1 \'Prompt\',sans-serif;text-decoration:none!important;transition:filter .2s,transform .2s}'
+			. '.mz-fbcta__btn:hover{filter:brightness(1.08);transform:translateY(-1px)}'
+			. '.mz-fbcta__btn:focus-visible{outline:2px solid var(--mz-accent);outline-offset:2px}'
+			. '@media (max-width:600px){.mz-fbcta{flex-wrap:wrap}.mz-fbcta__btn{width:100%;justify-content:center}}</style>'
+			. '<div class="mz-fbembed"><iframe src="' . esc_url( $src ) . '" data-h="' . $height . '" title="โพสต์ล่าสุดจาก Facebook" loading="lazy" scrolling="no" allow="encrypted-media; clipboard-write; web-share"></iframe></div>'
+			. '<div class="mz-fbcta"><span class="mz-fbcta__icon" aria-hidden="true"><i class="fa-brands fa-facebook-f"></i></span>'
+			. '<div class="mz-fbcta__txt"><b>ติดตาม ' . esc_html( $name ) . ' บน Facebook</b><small>ข่าวรถใหม่ รีวิว และโปรโมชั่น อัปเดตทุกวัน</small></div>'
+			. '<a class="mz-fbcta__btn" href="' . esc_url( $url ) . '" target="_blank" rel="noopener"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i> ติดตามเพจ</a></div>'
+			. '<script>(function(){var MAX=1.45,t;function fit(){var b=document.querySelectorAll(".mz-fbembed");for(var i=0;i<b.length;i++){var box=b[i],f=box.querySelector("iframe"),W=box.clientWidth;if(!f||!W)continue;var H=+f.getAttribute("data-h")||600,base=Math.max(180,Math.min(500,Math.floor(W))),s=W>500?Math.min(MAX,W/500):1,src=f.getAttribute("src"),want=src.replace(/([?&](?:amp;|#038;)?width=)\d+/,"$1"+base);if(want!==src)f.setAttribute("src",want);f.style.width=base+"px";f.style.maxWidth="none";f.style.transform=s>1?"scale("+s.toFixed(3)+")":"";box.style.height=Math.ceil(H*s)+"px";}}fit();addEventListener("resize",function(){clearTimeout(t);t=setTimeout(fit,250);});})();</script>';
 		$content = preg_replace_callback( '/\[custom-facebook-feed[^\]]*\]/', function () use ( $html ) { return $html; }, $content, 1 );
 		return str_replace( 'class="mz-fbfeed"', 'class="mz-fbfeed mz-fbfeed--embed"', $content );
 	}
@@ -206,6 +223,13 @@ final class MZ_Home_Sections {
 		}
 		$url = esc_url_raw( preg_replace( '#^http://#i', 'https://', $raw ), array( 'https' ) );
 		return '' === $url ? null : $url;
+	}
+
+	/** ชื่อเพจจากลิงก์ (facebook.com/<ชื่อ>) หรือ '' ถ้าเป็นลิงก์แบบอื่น. */
+	private static function fb_slug( $url ) {
+		$path = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
+		$seg  = explode( '/', $path )[0];
+		return ( preg_match( '/^[A-Za-z0-9.\-]{3,80}$/', $seg ) && ! in_array( strtolower( $seg ), array( 'profile.php', 'share', 'pages', 'people', 'groups', 'watch' ), true ) ) ? $seg : '';
 	}
 
 	/** เพจที่เชื่อมไว้ใน Smash Balloon (ชื่อ) หรือ ''. */
@@ -434,7 +458,7 @@ final class MZ_Home_Sections {
 								?>
 								<fieldset class="mzh-modes">
 									<legend>โพสต์ที่แสดงบนหน้าแรก ดึงมาจาก</legend>
-									<label><input type="radio" name="fbmode" value="embed" <?php checked( 'embed', $mode ); ?>> <strong>เพจตามลิงก์ด้านบน</strong> ผ่านกล่องโพสต์ทางการของ Facebook (ไม่ต้องเชื่อมบัญชี ใช้ได้กับเพจสาธารณะ หน้าตาเป็นแบบของ Facebook กว้างสุด 500px และเป็นพื้นขาวเสมอ)</label>
+									<label><input type="radio" name="fbmode" value="embed" <?php checked( 'embed', $mode ); ?>> <strong>เพจตามลิงก์ด้านบน</strong> ผ่านกล่องโพสต์ทางการของ Facebook (ไม่ต้องเชื่อมบัญชี ใช้ได้กับเพจสาธารณะ หน้าตาเป็นแบบของ Facebook ระบบขยายให้เต็มความกว้างคอลัมน์ และเป็นพื้นขาวเสมอ)</label>
 									<label><input type="radio" name="fbmode" value="plugin" <?php checked( 'plugin', $mode ); ?>> <strong>ปลั๊กอิน Facebook Feed</strong><?php echo $src ? ' (เพจที่เชื่อมไว้: ' . esc_html( $src ) . ')' : ''; ?> แสดงเป็นการ์ดตามธีมเว็บ แต่ต้องเชื่อมเพจด้วยบัญชีผู้ดูแลเพจ<?php if ( current_user_can( 'manage_options' ) ) { echo ' <a href="' . esc_url( admin_url( 'admin.php?page=cff-feed-builder' ) ) . '">ไปที่ Facebook Feed ›</a>'; } ?></label>
 								</fieldset>
 								<p class="description">ลิงก์ "ไปที่เพจ" และปุ่ม Facebook ในกล่อง "ติดตามเรา" จะเปลี่ยนเป็นลิงก์นี้ด้วย</p>

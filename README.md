@@ -15,8 +15,8 @@ Server path: `public_html/wp-content/mu-plugins/<file>`. WordPress loads these a
 | File | Version | What it does | wp-admin menu | Notes |
 |---|---|---|---|---|
 | `mz-banners.php` | 1.1.0 | Simple banner manager on top of Advanced Ads (top slider, under-slider banner, home middle, sidebar, before footer) | แบนเนอร์ | [docs/banner-manager.md](docs/banner-manager.md) |
-| `mz-banner-stats.php` | 1.1.0 | Banner views/clicks (table `wp_mzb_stats`, REST `POST /wp-json/mzb/v1/t`), reports, CSV | แบนเนอร์ > สถิติ | [docs/banner-stats.md](docs/banner-stats.md) |
-| `mz-side-banners.php` | 1.0.0 | Closable floating banners in the left/right gutters on wide screens (hidden on mobile), remembers close in localStorage, option `mz_side_banners` | แบนเนอร์ > แบนเนอร์ลอยข้างจอ | [docs/side-banners.md](docs/side-banners.md) |
+| `mz-banner-stats.php` | 1.3.0 | Banner views/clicks (table `wp_mzb_stats`, REST `POST /wp-json/mzb/v1/t`), reports, CSV | แบนเนอร์ > สถิติ | [docs/banner-stats.md](docs/banner-stats.md) |
+| `mz-side-banners.php` | 1.1.0 | Closable floating banners in the left/right gutters on wide screens (hidden on mobile), remembers close in localStorage, option `mz_side_banners` | แบนเนอร์ > แบนเนอร์ลอยข้างจอ | [docs/side-banners.md](docs/side-banners.md) |
 | `mz-control-panel.php` | 1.5.0 | All-in-one admin panel: on/off for YouTube and Facebook home sections, who can use the AI writer, who can see banner stats, LINE OA new-post alerts, PDPA cookie banner, SEO, floating side banners; change log | Package Control (admins only) | [docs/control-panel.md](docs/control-panel.md) |
 | `mz-home-sections.php` | 1.3.0 | On/off switches and link editor for the YouTube and Facebook home sections | ส่วนหน้าแรก | [docs/home-sections.md](docs/home-sections.md) |
 | `mz-youtube.php` | — | `[mz_youtube]` shortcode: latest videos from a channel via RSS (no API key) | — | [docs/youtube-feed.md](docs/youtube-feed.md) |

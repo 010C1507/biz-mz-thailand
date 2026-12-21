@@ -2,13 +2,15 @@
 /**
  * Plugin Name: MZ แบนเนอร์ลอยข้างจอ (ซ้าย/ขวา)
  * Description: แบนเนอร์ลอยที่ขอบซ้ายและขวาของหน้าเว็บ (ช่องว่างข้างเนื้อหา) ผู้ชมกดปิดได้ และระบบจำการปิดไว้ตามเวลาที่ตั้ง จัดการรูป/ลิงก์/วันหมดอายุได้ที่เมนู แบนเนอร์ > แบนเนอร์ลอยข้างจอ เปิด/ปิดได้ใน Package Control
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * วางไว้ใน wp-content/mu-plugins/ (ทำงานอัตโนมัติ)
  * ค่าทั้งหมดเก็บใน option mz_side_banners (ไม่ใช้ Advanced Ads)
  * ค่าเริ่มต้น = ปิด หน้าเว็บจึงไม่เปลี่ยนจนกว่าจะใส่รูปและเปิดใช้
  * แสดงเฉพาะเมื่อจอกว้างพอให้มีที่ว่างข้างเนื้อหา (ประมาณ 1440 px ขึ้นไป) จอเล็กกว่านั้นและมือถือจะไม่แสดง จึงไม่บังเนื้อหา
  * การกดปิดจำไว้ในเบราว์เซอร์ของผู้ชม (localStorage หรือ sessionStorage) ไม่ใช้คุกกี้ ไม่ส่งข้อมูลไปที่ใด
+ * สถิติ: ถ้าเปิด สถิติแบนเนอร์ (mz-banner-stats.php 1.3.0+) จะนับยอดเห็น/คลิกด้วย แยกตามรูป
+ *   รหัสในตารางสถิติ = 9000000000 + id รูป (ซ้าย) / 9100000000 + id รูป (ขวา) ไม่ชนกับ id ของ Advanced Ads
  * ถอนการติดตั้ง: ลบไฟล์นี้ แบนเนอร์ลอยหายไป แล้วลบ option mz_side_banners ได้ถ้าต้องการ
  */
 
@@ -16,10 +18,17 @@ defined( 'ABSPATH' ) || exit;
 
 final class MZ_Side_Banners {
 
-	const VERSION = '1.0.0';
+	const VERSION = '1.1.0';
 	const OPT     = 'mz_side_banners';
 	const SLUG    = 'mz-side-banners';
 	const PARENT  = 'mz-banners'; // เมนู "แบนเนอร์" ของ mz-banners.php.
+
+	/** ฐานของรหัสในตารางสถิติ: รหัส = ฐาน + id รูป (เปลี่ยนรูป = นับแยกเป็นอีกแบนเนอร์). */
+	const STAT_BASE = array(
+		'left'  => 9000000000,
+		'right' => 9100000000,
+	);
+	const STAT_SPAN = 100000000;
 
 	/** โหมดการแสดง (ใช้ร่วมกับ Package Control). */
 	public static function modes() {
@@ -53,7 +62,78 @@ final class MZ_Side_Banners {
 		add_action( 'admin_post_mz_side_banners_save', array( __CLASS__, 'save' ) );
 		add_action( 'mz_banners_after_help', array( __CLASS__, 'manager_link' ), 20 );
 		add_action( 'wp_footer', array( __CLASS__, 'render_front' ), 30 );
+		add_filter( 'mzb_valid_ids', array( __CLASS__, 'stats_valid_ids' ), 10, 2 );
+		add_filter( 'mzb_extra_ads', array( __CLASS__, 'stats_extra_ads' ) );
+		add_filter( 'mzb_ad_info', array( __CLASS__, 'stats_ad_info' ), 10, 3 );
 	}
+
+	/* ------------------------------------------------------------ สถิติ (mz-banner-stats.php) */
+
+	/** นับสถิติอยู่ไหม. */
+	public static function stats_on() {
+		return class_exists( 'MZ_Banner_Stats' ) && is_callable( array( 'MZ_Banner_Stats', 'tracking' ) ) && MZ_Banner_Stats::tracking();
+	}
+
+	public static function stat_id( $side, $image_id ) {
+		return isset( self::STAT_BASE[ $side ] ) && $image_id ? self::STAT_BASE[ $side ] + (int) $image_id : 0;
+	}
+
+	/** แยกรหัสสถิติกลับเป็น [ด้าน, id รูป] หรือ null ถ้าไม่ใช่ของแบนเนอร์ลอย. */
+	public static function parse_stat_id( $id ) {
+		$id = (int) $id;
+		foreach ( self::STAT_BASE as $side => $base ) {
+			if ( $id > $base && $id < $base + self::STAT_SPAN ) {
+				return array( $side, $id - $base );
+			}
+		}
+		return null;
+	}
+
+	/** ให้ระบบสถิติรับรหัสของแบนเนอร์ลอย (รูปต้องมีอยู่จริงในคลังสื่อ). */
+	public static function stats_valid_ids( $valid, $ids ) {
+		foreach ( (array) $ids as $id ) {
+			$p = self::parse_stat_id( $id );
+			if ( $p && wp_attachment_is_image( $p[1] ) ) {
+				$valid[] = (int) $id;
+			}
+		}
+		return $valid;
+	}
+
+	/** แบนเนอร์ลอยที่ตั้งไว้ตอนนี้ แสดงในตารางของหน้าสถิติแม้ยังไม่มียอด. */
+	public static function stats_extra_ads( $ads ) {
+		if ( 'off' === self::mode() ) {
+			return $ads;
+		}
+		$s = self::settings();
+		foreach ( array_keys( self::sides() ) as $side ) {
+			if ( self::side_active( $s[ $side ] ) ) {
+				$ads[ self::stat_id( $side, $s[ $side ]['image_id'] ) ] = -1;
+			}
+		}
+		return $ads;
+	}
+
+	/** ชื่อ ตำแหน่ง รูป ลิงก์ ของแบนเนอร์ลอยในหน้าสถิติและ CSV. */
+	public static function stats_ad_info( $info, $id, $gid ) {
+		$p = self::parse_stat_id( $id );
+		if ( ! $p ) {
+			return $info;
+		}
+		list( $side, $image_id ) = $p;
+		$b    = self::settings()[ $side ];
+		$same = (int) $b['image_id'] === $image_id;
+		$live = $same && 'off' !== self::mode() && self::side_active( $b );
+		$name = get_the_title( $image_id );
+		return array(
+			'title'    => self::sides()[ $side ] . ( $name ? ' – ' . $name : '' ),
+			'position' => $live ? self::sides()[ $side ] . ' (ข้างจอ)' : 'ไม่ได้แสดงแล้ว',
+			'thumb'    => (string) wp_get_attachment_image_url( $image_id, 'medium' ),
+			'url'      => $same ? (string) $b['url'] : '-',
+			'status'   => $live ? 'publish' : 'draft',
+		);
+	}
+
 
 	/* ------------------------------------------------------------ ค่า */
 
@@ -150,6 +230,7 @@ final class MZ_Side_Banners {
 		}
 		$s     = self::settings();
 		$items = '';
+		$track = self::stats_on();
 		foreach ( array_keys( self::sides() ) as $side ) {
 			$b = $s[ $side ];
 			if ( ! self::side_active( $b ) ) {
@@ -169,7 +250,8 @@ final class MZ_Side_Banners {
 			if ( $b['url'] ) {
 				$image = '<a href="' . esc_url( $b['url'] ) . '"' . ( $b['new_tab'] ? ' target="_blank"' : '' ) . ' rel="sponsored noopener">' . $image . '</a>';
 			}
-			$items .= '<aside class="mzsb mzsb--' . esc_attr( $side ) . '" data-key="' . esc_attr( $key ) . '" data-w="' . $w . '" data-h="' . $h . '" data-exp="' . (int) $b['expiry'] . '" aria-label="' . esc_attr( self::sides()[ $side ] ) . '" hidden>'
+			$stat   = $track ? ' data-mzb="' . self::stat_id( $side, (int) $b['image_id'] ) . '"' : '';
+			$items .= '<aside class="mzsb mzsb--' . esc_attr( $side ) . '"' . $stat . ' data-key="' . esc_attr( $key ) . '" data-w="' . $w . '" data-h="' . $h . '" data-exp="' . (int) $b['expiry'] . '" aria-label="' . esc_attr( self::sides()[ $side ] ) . '" hidden>'
 				. $image
 				. '<button type="button" class="mzsb-x" aria-label="ปิดแบนเนอร์" title="ปิดแบนเนอร์"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>'
 				. '</aside>';
@@ -394,7 +476,16 @@ html[data-theme="dark"] .mzsb .mzsb-x{box-shadow:0 2px 10px rgba(0,0,0,.6)}
 			} else {
 				$badge = '<span class="mzsb-badge is-on">กำลังแสดง</span>';
 			}
-			echo '<section class="mzsb-card mzsb-side" data-side="' . $n . '"><div class="mzsb-side__head"><h2>' . ( 'left' === $side ? '◧ ' : '◨ ' ) . esc_html( $label ) . '</h2>' . $badge . '</div>'; // phpcs:ignore
+			$sid = self::stat_id( $side, (int) $b['image_id'] );
+			if ( $sid && class_exists( 'MZ_Banner_Stats' ) && is_callable( array( 'MZ_Banner_Stats', 'totals' ) ) ) {
+				$tot = MZ_Banner_Stats::totals( array( $sid ) );
+				if ( is_array( $tot ) ) {
+					list( $v, $c ) = $tot[ $sid ];
+					$badge .= ' <a class="mzsb-badge is-info" style="text-decoration:none" href="' . esc_url( MZ_Banner_Stats::detail_url( $sid ) ) . '" title="ยอด 30 วันล่าสุดของรูปนี้ กดเพื่อดูรายละเอียด">📊 เห็น ' . number_format_i18n( $v ) . ' · คลิก ' . number_format_i18n( $c ) . '</a>';
+				}
+			}
+			echo '<section class="mzsb-card mzsb-side" data-side="' . $n . '"><div class="mzsb-side__head"><h2>' . ( 'left' === $side ? '◧ ' : '◨ ' ) . esc_html( $label ) . '</h2><div class="mzsb-badges">' . $badge . '</div></div>'; // phpcs:ignore
+
 			echo '<input type="hidden" class="mzsb-img-id" name="' . $n . '[image_id]" value="' . (int) $b['image_id'] . '">'; // phpcs:ignore
 			echo '<div class="mzsb-body"><div class="mzsb-thumb' . ( $thumb ? '' : ' is-empty' ) . '">' . ( $thumb ? '<img src="' . esc_url( $thumb ) . '" alt="">' : '<span>ยังไม่มีรูป<br>160 × 600</span>' ) . '</div>';
 			echo '<div class="mzsb-fields">';
@@ -440,7 +531,8 @@ html[data-theme="dark"] .mzsb .mzsb-x{box-shadow:0 2px 10px rgba(0,0,0,.6)}
 .mzsb-remove{color:#b32d2e!important}
 .mzsb-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
 .mzsb-badge.is-on{background:#e6f4ea;color:#1e7e34}.mzsb-badge.is-warn{background:#fff4e5;color:#9a5b00}
-.mzsb-badge.is-off{background:#fbeaea;color:#b32d2e}.mzsb-badge.is-new{background:#e5f0ff;color:#0a4b78}
+.mzsb-badge.is-off{background:#fbeaea;color:#b32d2e}.mzsb-badge.is-new{background:#e5f0ff;color:#0a4b78}.mzsb-badge.is-info{background:#f0f0f1;color:#50575e}
+.mzsb-badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .mzsb-foot{text-align:right}
 @media (max-width:900px){.mzsb-sides{grid-template-columns:1fr}.mzsb-modes{grid-template-columns:1fr}}
 @media (max-width:600px){.mzsb-body{grid-template-columns:90px 1fr}.mzsb-thumb{width:90px}.mzsb-foot .button{width:100%}}

@@ -66,3 +66,10 @@
 - mz-banner-stats 1.3.0 เพิ่ม filter `mzb_valid_ids`, `mzb_extra_ads`, `mzb_ad_info` และ `MZ_Banner_Stats::totals()` / `detail_url()` ส่วน Advanced Ads ทำงานเหมือนเดิม
 - ทดสอบ: stub 11 ข้อใหม่ผ่าน (ใส่ data-mzb เฉพาะตอนเปิดสถิติ, endpoint รับรหัสแบนเนอร์ลอยที่รูปมีจริง ไม่รับรหัสมั่ว/บอท, ชื่อ/ตำแหน่งในรายงาน, ยอด 30 วัน) และ 22 ข้อเดิมยังผ่าน;
   ในเบราว์เซอร์บนหน้าแรกจริง (ส่งข้อมูลไปที่ปลายทางทดสอบ ไม่ได้ส่งเข้าเว็บจริง): หลังยอมรับคุกกี้ ส่งยอดเห็นของทั้งสองด้าน กดรูปซ้ายส่งยอดคลิก กด × ไม่ส่งอะไร
+
+## Deploy 1.1.0 (21 ธ.ค. 2026 08:2x น.)
+- merge PR #18 (merge commit 6eedeb9) อัปโหลด mz-side-banners.php 1.1.0 (32,986 B) และ mz-banner-stats.php 1.3.0 (40,441 B) ขนาดตรงกับ main
+- สำรองก่อนแก้ (นอก public_html): `mz-backups/mz-side-banners-1.0.0-before-stats-20261221.php`, `mz-backups/mz-banner-stats-1.2.0-before-side-stats-20261221.php`
+- ตรวจหลัง deploy: หน้าแรกและ wp-cron.php ตอบ 200 ไม่มี fatal error, แบนเนอร์ Advanced Ads ยังมี data-mzb ครบ 7 อันและสคริปต์นับยังอยู่, ล้างแคช Hostinger แล้ว
+- tag `side-banners-v1.1.0` และ `banner-stats-v1.3.0` สร้างจากที่นี่ไม่ได้ ต้องสร้างเองใน GitHub ที่ commit 6eedeb9
+- ย้อนกลับ: นำไฟล์สำรองทั้งสองกลับไปที่ mu-plugins/ (ยอดของแบนเนอร์ลอยที่นับไปแล้วยังอยู่ในตาราง ไม่กระทบอะไร)

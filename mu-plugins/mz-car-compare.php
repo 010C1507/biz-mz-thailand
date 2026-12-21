@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ เปรียบเทียบรถ
  * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ตรวจรายชื่อรุ่นวันละครั้ง ส่วนรายละเอียดดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกรุ่นนั้น จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
- * Version: 1.0.1
+ * Version: 1.0.3
  *
  * วางไว้ใน wp-content/mu-plugins/ คู่กับโฟลเดอร์ mz-car-compare/ (app.js, app.css, seed.json)
  * หน้าเว็บ: shortcode [mz_car_compare] ปลั๊กอินสร้างหน้า "เปรียบเทียบรถ" (/car-compare/) และเพิ่มในเมนูหลักให้เองครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class MZ_Car_Compare {
 
-	const VERSION   = '1.0.1';
+	const VERSION   = '1.0.3';
 	const OPT       = 'mz_cc_settings';
 	const DATA      = 'mz_cc_models';
 	const PENDING   = 'mz_cc_pending';
@@ -978,6 +978,7 @@ final class MZ_Car_Compare {
 			'max_tokens'    => 8000,
 			'system'        => "หารายละเอียดรถรุ่นที่กำหนดตามที่ขายในประเทศไทย จากเว็บทางการของแบรนด์ในไทยก่อน (หน้ารุ่น หน้าราคา หน้าสเปก โบรชัวร์) ถ้าไม่มีตัวเลขจึงใช้เว็บข่าวรถไทยที่น่าเชื่อถือ\n"
 				. "- ราคา priceMin-priceMax เป็นบาท ราคาขายปลีกแนะนำของรุ่นย่อยถูกสุด-แพงสุด ไม่รวมส่วนลด\n"
+				. "- เว็บทางการบางแห่งโหลดสเปกด้วย JavaScript ถ้า web_fetch ไม่เจอตัวเลข ให้ค้นด้วย web_search หา 'สเปก <ชื่อรุ่น> ยาว กว้าง สูง' จากเว็บข่าวรถไทยที่น่าเชื่อถือ (เช่น autospinn, headlightmag, carsome, one2car, motortrivia, tnnautonews) แล้วใส่ URL ไว้ใน sources\n"
 				. "- มิติเป็นมิลลิเมตร (ยาว กว้าง สูง ฐานล้อ ระยะต่ำสุดจากพื้น) รัศมีวงเลี้ยวเป็นเมตร ถ้ารุ่นย่อยต่างกันใช้รุ่นที่ขายหลัก\n"
 				. "- หาไม่พบให้ใส่ null ห้ามประมาณหรือเดา ถ้าไม่พบ ยาว กว้าง สูง ให้ found=false\n"
 				. "- ใส่ URL ที่มีตัวเลขจริงใน sources ใช้ไม่เกินที่จำเป็น เสร็จแล้วเรียก submit_specs ครั้งเดียว",
@@ -993,7 +994,7 @@ final class MZ_Car_Compare {
 				array(
 					'type'          => 'web_search_20260318',
 					'name'          => 'web_search',
-					'max_uses'      => 2,
+					'max_uses'      => 4,
 				) + $block,
 				self::specs_tool(),
 			),
@@ -1008,7 +1009,9 @@ final class MZ_Car_Compare {
 			return false;
 		}
 		$tried = isset( $r['spec_tried'] ) ? (int) $r['spec_tried'] : 0;
-		return time() - $tried >= 7 * DAY_IN_SECONDS;
+		// ระบบ/API ขัดข้องลองใหม่ได้ใน 10 นาที ส่วนหาข้อมูลไม่พบจริงรอ 7 วัน.
+		$wait = ! empty( $r['spec_err'] ) ? 10 * MINUTE_IN_SECONDS : 7 * DAY_IN_SECONDS;
+		return time() - $tried >= $wait;
 	}
 
 	/** มีรายละเอียดแล้วแต่เก่ากว่า detail_days วัน: ดึงใหม่เมื่อมีคนเลือกรุ่นนี้ (ระหว่างนั้นแสดงค่าเดิม). */
@@ -1110,6 +1113,7 @@ final class MZ_Car_Compare {
 		}
 		self::spec_today( 1 );
 		$all[ $id ]['spec_tried'] = time();
+		$all[ $id ]['spec_busy']  = time(); // กำลังดึง: ผู้ชมที่ถามระหว่างนี้ต้องได้ "รอ" ไม่ใช่ "ไม่พบ".
 		self::save_models( $all );
 		$res = self::ask_specs( $all[ $id ] );
 		$all = self::models();
@@ -1126,6 +1130,8 @@ final class MZ_Car_Compare {
 		$c = is_wp_error( $res ) || empty( $res['found'] ) ? null : self::clean_specs( $res );
 		if ( ! $c ) {
 			$all[ $id ]['spec_fail'] = ( isset( $all[ $id ]['spec_fail'] ) ? (int) $all[ $id ]['spec_fail'] : 0 ) + 1;
+			unset( $all[ $id ]['spec_busy'] );
+			$all[ $id ]['spec_err']  = is_wp_error( $res ) ? mb_substr( sanitize_text_field( $res->get_error_message() ), 0, 200 ) : '';
 			self::save_models( $all );
 			self::log( 'หาสเปกไม่พบ: ' . $all[ $id ]['name'] . ( is_wp_error( $res ) ? ' (' . $res->get_error_message() . ')' : '' ), $all[ $id ]['brand'] );
 			return is_wp_error( $res ) ? $res : false;
@@ -1139,7 +1145,7 @@ final class MZ_Car_Compare {
 		$all[ $id ]['spec']         = true;
 		$all[ $id ]['spec_checked'] = wp_date( 'Y-m-d' );
 		$all[ $id ]['spec_sources'] = self::clean_urls( isset( $res['sources'] ) ? $res['sources'] : array(), 3 );
-		unset( $all[ $id ]['spec_fail'] );
+		unset( $all[ $id ]['spec_fail'], $all[ $id ]['spec_err'], $all[ $id ]['spec_busy'] );
 		self::save_models( $all );
 		self::log( 'ได้สเปก: ' . $all[ $id ]['name'] . ' (' . $c['length'] . ' × ' . $c['width'] . ' × ' . $c['height'] . ')', $all[ $id ]['brand'] );
 		$pid = self::page_id();
@@ -1158,7 +1164,8 @@ final class MZ_Car_Compare {
 		$row['spec']    = ! empty( $r['spec'] );
 		$row['info']    = $row['spec'] || ! empty( $r['info_checked'] ) || ! empty( $r['priceMin'] ) || ! empty( $r['powerType'] );
 		$row['sources'] = array_values( array_unique( array_merge( isset( $r['spec_sources'] ) ? (array) $r['spec_sources'] : array(), isset( $r['sources'] ) ? (array) $r['sources'] : array() ) ) );
-		$row['failed']  = ! $row['spec'] && ! empty( $r['spec_fail'] ) && ! self::spec_due( $r );
+		$busy           = ! empty( $r['spec_busy'] ) && time() - (int) $r['spec_busy'] < 10 * MINUTE_IN_SECONDS;
+		$row['failed']  = ! $busy && ! $row['spec'] && ! empty( $r['spec_fail'] ) && ! self::spec_due( $r ) ? ( ! empty( $r['spec_err'] ) ? 'error' : 'notfound' ) : false;
 		return $row;
 	}
 
@@ -1193,8 +1200,11 @@ final class MZ_Car_Compare {
 		if ( false !== $pos ) {
 			wp_send_json( array( 'status' => 'queued', 'pos' => (int) $pos ) );
 		}
+		if ( ! empty( $r['spec_busy'] ) && time() - (int) $r['spec_busy'] < 10 * MINUTE_IN_SECONDS ) {
+			wp_send_json( array( 'status' => 'queued', 'pos' => 0 ) );
+		}
 		if ( ! self::spec_due( $r ) ) {
-			wp_send_json( array( 'status' => 'failed' ) );
+			wp_send_json( array( 'status' => 'failed', 'kind' => ! empty( $r['spec_err'] ) ? 'error' : 'notfound' ) );
 		}
 		if ( 'req' !== $op ) {
 			wp_send_json( array( 'status' => 'missing' ) );
@@ -1949,7 +1959,7 @@ final class MZ_Car_Compare {
 			echo '<tr data-q="' . esc_attr( strtolower( $r['brand'] . ' ' . $r['name'] . ' ' . $id ) ) . '"' . ( ! empty( $r['hidden'] ) ? ' style="opacity:.55"' : '' ) . '>';
 			echo '<td>' . esc_html( $r['brand'] ) . '</td><td><strong>' . esc_html( $r['name'] ) . '</strong>' . ( ! empty( $r['locked'] ) ? ' 🔒' : '' ) . ( ! empty( $r['missing'] ) ? ' <span title="ไม่พบในรอบล่าสุด">⚠ ' . (int) $r['missing'] . '</span>' : '' ) . '<br><code>' . esc_html( $id ) . '</code></td>';
 			echo '<td>' . esc_html( isset( self::bodies()[ $r['body'] ] ) ? self::bodies()[ $r['body'] ] : $r['body'] ) . '</td><td>' . esc_html( $r['powerType'] ) . '</td>';
-			echo '<td>' . esc_html( self::price_txt( $r ) ) . '</td><td>' . ( ! empty( $r['spec'] ) ? esc_html( $r['length'] . ' × ' . $r['width'] . ' × ' . $r['height'] ) : '<em>' . ( ! empty( $r['spec_fail'] ) ? 'หาไม่พบ ' . (int) $r['spec_fail'] . ' ครั้ง' : 'ยังไม่มี (ดึงเมื่อมีคนค้นหา)' ) . '</em>' ) . '</td><td>' . esc_html( ( isset( $r['checked'] ) ? $r['checked'] : '' ) . ' / ' . ( ! empty( $r['spec_checked'] ) ? $r['spec_checked'] : '-' ) ) . '</td><td>';
+			echo '<td>' . esc_html( self::price_txt( $r ) ) . '</td><td>' . ( ! empty( $r['spec'] ) ? esc_html( $r['length'] . ' × ' . $r['width'] . ' × ' . $r['height'] ) : '<em>' . ( ! empty( $r['spec_fail'] ) ? ( ! empty( $r['spec_err'] ) ? 'ผิดพลาด ' : 'หาไม่พบ ' ) . (int) $r['spec_fail'] . ' ครั้ง' . ( ! empty( $r['spec_err'] ) ? ' (' . esc_html( $r['spec_err'] ) . ')' : '' ) : 'ยังไม่มี (ดึงเมื่อมีคนค้นหา)' ) . '</em>' ) . '</td><td>' . esc_html( ( isset( $r['checked'] ) ? $r['checked'] : '' ) . ' / ' . ( ! empty( $r['spec_checked'] ) ? $r['spec_checked'] : '-' ) ) . '</td><td>';
 			foreach ( array( 'spec', empty( $r['hidden'] ) ? 'hide' : 'show', empty( $r['locked'] ) ? 'lock' : 'unlock', 'delete' ) as $do ) {
 				$lab = array( 'spec' => empty( $r['spec'] ) ? 'ดึงสเปก' : 'ดึงสเปกใหม่', 'hide' => 'ซ่อน', 'show' => 'แสดง', 'lock' => 'ล็อก', 'unlock' => 'ปลดล็อก', 'delete' => 'ลบ' );
 				self::form_open( 'model' );

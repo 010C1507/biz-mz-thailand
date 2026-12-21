@@ -66,7 +66,7 @@
 			delete SPEC[id];
 			return true;
 		}
-		if (res && (res.status === 'failed' || res.status === 'none')) { SPEC[id] = 'failed'; return true; }
+		if (res && (res.status === 'failed' || res.status === 'none')) { SPEC[id] = res.kind === 'error' ? 'error' : 'failed'; return true; }
 		if (res && res.status === 'limited') { SPEC[id] = 'limited'; return true; }
 		return false;
 	}
@@ -79,7 +79,7 @@
 			return;
 		}
 		if (!m || m.spec || SPEC[id] === 'loading') { return; }
-		if (m.failed) { SPEC[id] = 'failed'; return; }
+		if (m.failed) { SPEC[id] = m.failed === 'error' ? 'error' : 'failed'; return; }
 		if (!D.ajax || !window.fetch) { SPEC[id] = 'failed'; return; }
 		SPEC[id] = 'loading';
 		ajax('req', id).then(function (res) {
@@ -101,6 +101,7 @@
 	function changedSpec() { renderCompare(); renderCatalog(); }
 	function specMsg(m) {
 		var st = SPEC[m.id];
+		if (st === 'error' || (!st && m.failed === 'error')) { return 'ระบบดึงข้อมูลขัดข้องชั่วคราว ลองใหม่อีกครั้งในอีกสักครู่'; }
 		if (st === 'failed' || m.failed) { return 'ยังหาขนาดตัวถังรุ่นนี้จากเว็บผู้ผลิตไม่พบ'; }
 		if (st === 'limited') { return 'มีคนขอข้อมูลจำนวนมาก ลองใหม่ภายหลัง'; }
 		if (st === 'slow') { return 'ยังดึงไม่เสร็จ ลองรีเฟรชอีกครั้งในอีกสักครู่'; }

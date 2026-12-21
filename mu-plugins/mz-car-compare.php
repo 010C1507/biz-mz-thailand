@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ เปรียบเทียบรถ
  * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ตรวจรายชื่อรุ่นวันละครั้ง ส่วนรายละเอียดดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกรุ่นนั้น จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
- * Version: 1.0.3
+ * Version: 1.0.4
  *
  * วางไว้ใน wp-content/mu-plugins/ คู่กับโฟลเดอร์ mz-car-compare/ (app.js, app.css, seed.json)
  * หน้าเว็บ: shortcode [mz_car_compare] ปลั๊กอินสร้างหน้า "เปรียบเทียบรถ" (/car-compare/) และเพิ่มในเมนูหลักให้เองครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class MZ_Car_Compare {
 
-	const VERSION   = '1.0.3';
+	const VERSION   = '1.0.4';
 	const OPT       = 'mz_cc_settings';
 	const DATA      = 'mz_cc_models';
 	const PENDING   = 'mz_cc_pending';
@@ -1000,7 +1000,10 @@ final class MZ_Car_Compare {
 			),
 			'tool_choice'   => array( 'type' => 'auto' ),
 		);
-		return self::tool_loop( $body, $key, 'submit_specs', 'found' );
+		self::$deadline = time() + 170; // ไม่ให้เกิน ~3 นาที ผู้ชมรอและ PHP ถูกจำกัดเวลา.
+		$res            = self::tool_loop( $body, $key, 'submit_specs', 'found' );
+		self::$deadline = 0;
+		return $res;
 	}
 
 	/** รุ่นที่ยังไม่มีรายละเอียดและควรลองดึง (ไม่เคยลอง หรือลองไม่สำเร็จเกิน 7 วันแล้ว). */
@@ -1073,7 +1076,7 @@ final class MZ_Car_Compare {
 			self::log( 'หยุดคิวสเปก: ' . ( self::over_budget() ? 'ถึงเพดานงบเดือนนี้' : 'ครบจำนวนต่อวัน' ) );
 			return;
 		}
-		set_transient( self::SPEC_LOCK, 1, 5 * MINUTE_IN_SECONDS );
+		set_transient( self::SPEC_LOCK, 1, 6 * MINUTE_IN_SECONDS );
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
@@ -1196,12 +1199,22 @@ final class MZ_Car_Compare {
 			}
 			wp_send_json( array( 'status' => 'ready', 'model' => self::front_model( $id, $r ) ) );
 		}
+		if ( ! empty( $r['spec_busy'] ) && time() - (int) $r['spec_busy'] >= 8 * MINUTE_IN_SECONDS ) {
+			// ค้างนานเกินไป (งานถูกตัดกลางคัน): ปิดงานนี้เป็น "ขัดข้อง" ลองใหม่ได้ใน 10 นาที.
+			$all[ $id ]['spec_fail'] = ( isset( $r['spec_fail'] ) ? (int) $r['spec_fail'] : 0 ) + 1;
+			$all[ $id ]['spec_err']  = 'หมดเวลา (งานดึงข้อมูลไม่จบ)';
+			$all[ $id ]['spec_tried'] = time();
+			unset( $all[ $id ]['spec_busy'] );
+			self::save_models( $all );
+			self::log( 'ดึงสเปกค้างเกินเวลา: ' . $r['name'], $r['brand'] );
+			$r = $all[ $id ];
+		}
 		$pos = array_search( $id, $q, true );
 		if ( false !== $pos ) {
-			wp_send_json( array( 'status' => 'queued', 'pos' => (int) $pos ) );
+			self::reply( array( 'status' => 'queued', 'pos' => (int) $pos ), true );
 		}
 		if ( ! empty( $r['spec_busy'] ) && time() - (int) $r['spec_busy'] < 10 * MINUTE_IN_SECONDS ) {
-			wp_send_json( array( 'status' => 'queued', 'pos' => 0 ) );
+			self::reply( array( 'status' => 'queued', 'pos' => 0 ), true );
 		}
 		if ( ! self::spec_due( $r ) ) {
 			wp_send_json( array( 'status' => 'failed', 'kind' => ! empty( $r['spec_err'] ) ? 'error' : 'notfound' ) );
@@ -1214,7 +1227,32 @@ final class MZ_Car_Compare {
 			wp_send_json( array( 'status' => 'limited', 'why' => $why ) );
 		}
 		self::queue_spec( $id, true );
-		wp_send_json( array( 'status' => 'queued', 'pos' => 0 ) );
+		self::reply( array( 'status' => 'queued', 'pos' => 0 ), true );
+	}
+
+	/**
+	 * ตอบ JSON แล้วถ้ามีงานค้างในคิว ทำต่อหลังปิดการเชื่อมต่อ (ไม่พึ่ง wp-cron ที่บางโฮสต์ไม่ทำงานตามเวลา)
+	 * ทำเฉพาะเมื่อเซิร์ฟเวอร์ปิดการเชื่อมต่อให้ได้ ไม่งั้นผู้ชมจะค้างรอ.
+	 */
+	private static function reply( $data, $work = false ) {
+		$can = $work && ( function_exists( 'fastcgi_finish_request' ) || function_exists( 'litespeed_finish_request' ) );
+		if ( ! $can ) {
+			wp_send_json( $data );
+		}
+		ignore_user_abort( true );
+		status_header( 200 );
+		header( 'Content-Type: application/json; charset=utf-8' );
+		header( 'Connection: close' );
+		echo wp_json_encode( $data ); // phpcs:ignore WordPress.Security.EscapeOutput
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+		} else {
+			litespeed_finish_request();
+		}
+		if ( ! get_transient( self::SPEC_LOCK ) ) {
+			self::cron_spec_step();
+		}
+		exit;
 	}
 
 	/** ผู้ชมคนนี้ขอดึงได้อีกไหม: true หรือเหตุผล 'day'/'ip' (นับโควตา IP เมื่อผ่าน). */
@@ -1232,11 +1270,18 @@ final class MZ_Car_Compare {
 		return true;
 	}
 
+	/** เวลาสิ้นสุด (timestamp) ของงานที่มีกำหนด เช่น ดึงสเปก 0 = ไม่กำหนด. */
+	private static $deadline = 0;
+
 	private static function post( $body, $headers ) {
+		$left = self::$deadline ? self::$deadline - time() : 300;
+		if ( $left < 5 ) {
+			return new WP_Error( 'mzcc', 'หมดเวลาดึงข้อมูล' );
+		}
 		$r = wp_remote_post(
 			'https://api.anthropic.com/v1/messages',
 			array(
-				'timeout' => 300,
+				'timeout' => min( 300, $left ),
 				'headers' => $headers,
 				'body'    => wp_json_encode( $body ),
 			)

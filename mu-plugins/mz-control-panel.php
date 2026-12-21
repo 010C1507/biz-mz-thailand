@@ -2,13 +2,15 @@
 /**
  * Plugin Name: MZ Package Control (All-in-one)
  * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้) ข่าวต่างประเทศ เทรนด์วันนี้, SEO, สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.4.0
+ * Version: 1.5.0
  *
  * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
  *   YouTube / Facebook  -> option mz_home_sections (เหมือนเมนู "ส่วนหน้าแรก")
  *   สถิติแบนเนอร์        -> option mzb_stats_enabled ผ่าน MZ_Banner_Stats::set_mode() (เหมือนหน้า แบนเนอร์ > สถิติ)
  *   LINE OA              -> option mz_line_oa['mode'] ผ่าน MZ_Line_OA::set_mode() (เหมือนหน้า Package Control > LINE OA)
+ *   คุกกี้ PDPA          -> option mz_cookie['mode'] ผ่าน MZ_Cookie_Consent::set_mode() (เหมือนหน้า Package Control > คุกกี้ PDPA)
+					break;
  *   SEO                  -> option mz_seo['mode'] ผ่าน MZ_SEO::set_mode() (หน้า Package Control > SEO)
  *   แบนเนอร์ลอยข้างจอ    -> option mz_side_banners['mode'] ผ่าน MZ_Side_Banners::set_mode() (เหมือนหน้า แบนเนอร์ > แบนเนอร์ลอยข้างจอ)
  *   AI เขียนบทความ       -> option mz_control_ai ของไฟล์นี้: 'all' (ทุกคนที่เขียนบทความได้) / 'admin' (เฉพาะผู้ดูแลเว็บ) / 'off'
@@ -155,6 +157,18 @@ final class MZ_Control_Panel {
 				'manage'  => 'admin.php?page=mz-line-oa',
 				'manage_label' => 'ตั้งค่า LINE OA / ส่งทดสอบ',
 			),
+			'cookie'       => array(
+				'title'   => 'แบนเนอร์คุกกี้ PDPA',
+				'icon'    => 'dashicons-shield',
+				'desc'    => 'ขอความยินยอมก่อนโหลด YouTube, Facebook และสถิติแบนเนอร์ พร้อมหน้านโยบายความเป็นส่วนตัว',
+				'choices' => array(
+					'on'  => array( 'เปิด', 'แสดงแบนเนอร์ บล็อกจนกว่าจะยินยอม' ),
+					'off' => array( 'ปิด', 'โหลดทุกอย่างทันทีแบบเดิม' ),
+				),
+				'ready'   => class_exists( 'MZ_Cookie_Consent' ),
+				'manage'  => 'admin.php?page=mz-cookie',
+				'manage_label' => 'ข้อความ / หน้านโยบาย / ยอดยินยอม',
+			),
 		);
 	}
 
@@ -176,6 +190,8 @@ final class MZ_Control_Panel {
 				return class_exists( 'MZ_Banner_Stats' ) ? MZ_Banner_Stats::mode() : null;
 			case 'line_oa':
 				return class_exists( 'MZ_Line_OA' ) ? MZ_Line_OA::mode() : null;
+			case 'cookie':
+				return class_exists( 'MZ_Cookie_Consent' ) ? MZ_Cookie_Consent::mode() : null;
 			case 'seo':
 				return class_exists( 'MZ_SEO' ) ? MZ_SEO::mode() : null;
 		}
@@ -263,6 +279,9 @@ final class MZ_Control_Panel {
 				case 'line_oa':
 					MZ_Line_OA::set_mode( $val );
 					break;
+				case 'cookie':
+					MZ_Cookie_Consent::set_mode( $val );
+					break;
 				case 'seo':
 					MZ_SEO::set_mode( $val ); // ล้างแคชหน้าเว็บเอง.
 					break;
@@ -311,6 +330,9 @@ final class MZ_Control_Panel {
 		if ( 'ai_writer' === $key && class_exists( 'MZ_AI_Writer' ) && is_callable( array( 'MZ_AI_Writer', 'usage' ) ) ) {
 			$u = MZ_AI_Writer::usage();
 			return 'เดือนนี้ใช้ไป ' . number_format_i18n( $u['used'] ) . ( $u['limit'] > 0 ? ' / ' . number_format_i18n( $u['limit'] ) . ' บทความ' : ' บทความ (ไม่จำกัด)' );
+		}
+		if ( 'cookie' === $key && class_exists( 'MZ_Cookie_Consent' ) ) {
+			return MZ_Cookie_Consent::summary();
 		}
 		if ( 'side_banners' === $key && class_exists( 'MZ_Side_Banners' ) ) {
 			return MZ_Side_Banners::summary();

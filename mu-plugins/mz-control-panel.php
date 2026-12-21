@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: MZ Package Control (All-in-one)
- * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้) ข่าวต่างประเทศ เทรนด์วันนี้, สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.2.0
+ * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้) ข่าวต่างประเทศ เทรนด์วันนี้, SEO, สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
+ * Version: 1.5.0
  *
  * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
@@ -10,6 +10,9 @@
  *   สถิติแบนเนอร์        -> option mzb_stats_enabled ผ่าน MZ_Banner_Stats::set_mode() (เหมือนหน้า แบนเนอร์ > สถิติ)
  *   LINE OA              -> option mz_line_oa['mode'] ผ่าน MZ_Line_OA::set_mode() (เหมือนหน้า Package Control > LINE OA)
  *   คุกกี้ PDPA          -> option mz_cookie['mode'] ผ่าน MZ_Cookie_Consent::set_mode() (เหมือนหน้า Package Control > คุกกี้ PDPA)
+					break;
+ *   SEO                  -> option mz_seo['mode'] ผ่าน MZ_SEO::set_mode() (หน้า Package Control > SEO)
+ *   แบนเนอร์ลอยข้างจอ    -> option mz_side_banners['mode'] ผ่าน MZ_Side_Banners::set_mode() (เหมือนหน้า แบนเนอร์ > แบนเนอร์ลอยข้างจอ)
  *   AI เขียนบทความ       -> option mz_control_ai ของไฟล์นี้: 'all' (ทุกคนที่เขียนบทความได้) / 'admin' (เฉพาะผู้ดูแลเว็บ) / 'off'
  *   AI ข่าวต่างประเทศ / เทรนด์วันนี้ -> option mz_ai_writer['foreign_news'] / ['trends'] ผ่าน MZ_AI_Writer::set_feature() (เหมือนหน้าตั้งค่า AI)
  *     ผู้ที่ไม่มีสิทธิ์จะไม่เห็นเมนู เปิด URL ตรงไม่ได้ และเรียก AJAX ไม่ได้ (บทความ/รูปที่สร้างไปแล้วยังอยู่ครบ)
@@ -94,13 +97,39 @@ final class MZ_Control_Panel {
 				'icon'    => 'dashicons-chart-line',
 				'desc'    => 'สรุปเรื่องรถที่คนสนใจจาก Google Trends, Google News และเว็บข่าวรถ แล้วเสนอหัวข้อที่ควรเขียน (ไม่นับเครดิตบทความ)',
 				'choices' => array(
-					'auto'   => array( 'อัตโนมัติทุกเช้า', 'อัปเดตเอง 06:00 และกดรีเฟรชได้' ),
-					'manual' => array( 'กดดึงเอง', 'อัปเดตเมื่อกดปุ่มเท่านั้น' ),
+					'auto'   => array( 'อัตโนมัติทุกเช้า', 'อัปเดตเอง 06:00 วันละครั้ง' ),
+					'manual' => array( 'กดดึงเอง', 'กดปุ่มได้วันละ 1 ครั้ง' ),
 					'off'    => array( 'ปิด', 'ซ่อนกล่องเทรนด์' ),
 				),
 				'ready'   => class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'set_feature' ),
 				'manage'  => 'admin.php?page=mz-ai-writer-settings',
 				'manage_label' => 'ตั้งค่าโมเดล / แหล่งเทรนด์',
+			),
+			'seo'          => array(
+				'title'   => 'SEO',
+				'icon'    => 'dashicons-search',
+				'desc'    => 'meta description, ภาพและสรุปตอนแชร์ Facebook / LINE, schema บทความข่าว และ sitemap ให้ AI Writer เขียนคำอธิบายให้บทความที่ยังไม่มี',
+				'choices' => array(
+					'auto'   => array( 'เปิด + AI อัตโนมัติ', 'บทความใหม่ที่ไม่มีคำอธิบาย AI เขียนให้หลังเผยแพร่' ),
+					'manual' => array( 'เปิด', 'AI เขียนเมื่อกดปุ่มเท่านั้น' ),
+					'off'    => array( 'ปิด', 'ไม่ใส่แท็ก SEO คำอธิบายที่เขียนไว้ยังอยู่' ),
+				),
+				'ready'   => class_exists( 'MZ_SEO' ),
+				'manage'  => 'admin.php?page=mz-seo',
+				'manage_label' => 'เติมคำอธิบายย้อนหลัง / ตั้งค่า',
+			),
+			'side_banners' => array(
+				'title'   => 'แบนเนอร์ลอยข้างจอ',
+				'icon'    => 'dashicons-align-pull-left',
+				'desc'    => 'แบนเนอร์ลอยที่ขอบซ้าย/ขวาของจอคอม ผู้ชมกดปิดได้ (มือถือไม่แสดง)',
+				'choices' => array(
+					'all'  => array( 'ทุกหน้า', 'แสดงทุกหน้าของเว็บ' ),
+					'home' => array( 'เฉพาะหน้าแรก', 'แสดงแค่หน้าแรก' ),
+					'off'  => array( 'ปิด', 'ไม่แสดง รูปและลิงก์ยังอยู่' ),
+				),
+				'ready'   => class_exists( 'MZ_Side_Banners' ),
+				'manage'  => 'admin.php?page=mz-side-banners',
+				'manage_label' => 'เปลี่ยนรูป / ลิงก์',
 			),
 			'banner_stats' => array(
 				'title'   => 'สถิติแบนเนอร์',
@@ -155,12 +184,16 @@ final class MZ_Control_Panel {
 				return class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'feature' ) ? MZ_AI_Writer::feature( 'foreign_news' ) : null;
 			case 'ai_trends':
 				return class_exists( 'MZ_AI_Writer' ) && method_exists( 'MZ_AI_Writer', 'feature' ) ? MZ_AI_Writer::feature( 'trends' ) : null;
+			case 'side_banners':
+				return class_exists( 'MZ_Side_Banners' ) ? MZ_Side_Banners::mode() : null;
 			case 'banner_stats':
 				return class_exists( 'MZ_Banner_Stats' ) ? MZ_Banner_Stats::mode() : null;
 			case 'line_oa':
 				return class_exists( 'MZ_Line_OA' ) ? MZ_Line_OA::mode() : null;
 			case 'cookie':
 				return class_exists( 'MZ_Cookie_Consent' ) ? MZ_Cookie_Consent::mode() : null;
+			case 'seo':
+				return class_exists( 'MZ_SEO' ) ? MZ_SEO::mode() : null;
 		}
 		return null;
 	}
@@ -237,6 +270,9 @@ final class MZ_Control_Panel {
 				case 'ai_trends':
 					MZ_AI_Writer::set_feature( 'trends', $val );
 					break;
+				case 'side_banners':
+					MZ_Side_Banners::set_mode( $val ); // ล้างแคชหน้าเว็บเอง.
+					break;
 				case 'banner_stats':
 					MZ_Banner_Stats::set_mode( $val ); // สร้างตาราง + ล้างแคชเองเมื่อจำเป็น.
 					break;
@@ -245,6 +281,9 @@ final class MZ_Control_Panel {
 					break;
 				case 'cookie':
 					MZ_Cookie_Consent::set_mode( $val );
+					break;
+				case 'seo':
+					MZ_SEO::set_mode( $val ); // ล้างแคชหน้าเว็บเอง.
 					break;
 			}
 			self::log( $key, $was, $val );
@@ -294,6 +333,12 @@ final class MZ_Control_Panel {
 		}
 		if ( 'cookie' === $key && class_exists( 'MZ_Cookie_Consent' ) ) {
 			return MZ_Cookie_Consent::summary();
+		}
+		if ( 'side_banners' === $key && class_exists( 'MZ_Side_Banners' ) ) {
+			return MZ_Side_Banners::summary();
+		}
+		if ( 'seo' === $key && class_exists( 'MZ_SEO' ) ) {
+			return MZ_SEO::summary();
 		}
 		if ( 'line_oa' === $key && class_exists( 'MZ_Line_OA' ) ) {
 			return MZ_Line_OA::summary();

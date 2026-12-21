@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ AI เขียนบทความ
  * Description: แอดมินพิมพ์เนื้อหาย่อ ๆ แล้วให้ Claude เรียบเรียงเป็นบทความเต็ม พร้อมภาพประกอบจาก Gemini หรือ Unsplash แล้วบันทึกเป็นฉบับร่างหรือเผยแพร่ทันที
- * Version: 1.2.0
+ * Version: 1.2.2
  *
  * วางไว้ใน wp-content/mu-plugins/
  * เมนู: wp-admin > "AI เขียนบทความ" (เขียน) และ "AI เขียนบทความ > ตั้งค่า" (ใส่ API key เฉพาะผู้ดูแล)
@@ -11,7 +11,7 @@
  * เรียก API ด้วย HTTP ตรง (wp_remote_post) เพราะโฮสต์นี้ติดตั้ง composer/SDK ไม่ได้
  * ข่าวจากลิงก์ (1.2.0): วางลิงก์ข่าวต่างประเทศ เซิร์ฟเวอร์ดึงเนื้อข่าว (wp_safe_remote_get) แล้ว Claude เรียบเรียงใหม่เป็นไทย ใส่ "ที่มา" ท้ายบทความ
  * เทรนด์วันนี้ (1.2.0): ดึง RSS ฟรี (Google Trends ไทย, Google News, เว็บข่าวรถ) ให้ Claude เสนอหัวข้อ เก็บใน option mz_ai_trends
- *   รันเองทุกเช้า 06:00 (wp-cron mz_ai_trends_daily) เมื่อตั้งเป็นอัตโนมัติ กดรีเฟรชเองได้ทุก 15 นาที ไม่นับเครดิตบทความ
+ *   รันเองทุกเช้า 06:00 (wp-cron mz_ai_trends_daily) เมื่อตั้งเป็นอัตโนมัติ ดึงได้วันละ 1 ครั้ง (นับตามวันของเว็บ) ไม่นับเครดิตบทความ
  * โควตา: นับ 1 ครั้งต่อบทความที่ Claude เขียนสำเร็จ เก็บใน option mz_ai_writer_usage จำกัดตาม monthly_limit (0 = ไม่จำกัด)
  * ถอนการติดตั้ง: ลบไฟล์นี้ บทความและรูปที่สร้างไปแล้วยังอยู่ครบ แล้วลบ option mz_ai_writer และ mz_ai_writer_usage ได้ถ้าต้องการ
  */
@@ -30,7 +30,6 @@ final class MZ_AI_Writer {
 	const USAGE    = 'mz_ai_writer_usage'; // array( 'month' => 'Y-m', 'count' => n, 'log' => array(...) ).
 	const TRENDS   = 'mz_ai_trends';       // ผลเทรนด์ล่าสุด: t, summary, topics, model, sources.
 	const CRON     = 'mz_ai_trends_daily';
-	const TRENDS_COOLDOWN = 900;           // กดรีเฟรชเทรนด์ได้ทุก 15 นาที (กันค่า API บานปลาย).
 	const SOURCE_MAX = 20000;              // ความยาวเนื้อข่าวต้นฉบับสูงสุดที่ส่งให้ Claude (ตัวอักษร).
 
 	public static function claude_models() {
@@ -360,10 +359,10 @@ final class MZ_AI_Writer {
 					<tr>
 						<th scope="row">เทรนด์วันนี้</th>
 						<td>
-							<label><input type="radio" name="trends" value="auto" <?php checked( self::feature( 'trends' ), 'auto' ); ?>> อัตโนมัติทุกเช้า 06:00 และกดรีเฟรชเองได้</label><br>
+							<label><input type="radio" name="trends" value="auto" <?php checked( self::feature( 'trends' ), 'auto' ); ?>> อัตโนมัติทุกเช้า 06:00</label><br>
 							<label><input type="radio" name="trends" value="manual" <?php checked( self::feature( 'trends' ), 'manual' ); ?>> กดดึงเองเมื่อต้องการ</label><br>
 							<label><input type="radio" name="trends" value="off" <?php checked( self::feature( 'trends' ), 'off' ); ?>> ปิด</label>
-							<p class="description">ไม่นับเครดิตบทความ กดรีเฟรชได้ทุก 15 นาที</p>
+							<p class="description">ดึงได้วันละ 1 ครั้ง (ถ้าตั้งอัตโนมัติ รอบ 06:00 นับเป็นครั้งของวันนั้น) ไม่นับเครดิตบทความ</p>
 						</td>
 					</tr>
 					<tr>
@@ -804,6 +803,7 @@ final class MZ_AI_Writer {
 					return;
 				}
 				meta.textContent = 'อัปเดต ' + d.when + (d.feeds ? ' · จาก ' + d.feeds : '');
+				setTrendsBtn(d.today);
 				sum.textContent = d.summary || '';
 				if (!d.topics.length) { list.appendChild(el('p', { 'class': 'mzai-empty' }, 'วันนี้ยังไม่พบเรื่องรถที่น่าเขียน ลองใหม่ภายหลัง')); }
 				d.topics.forEach(function (tp) {
@@ -826,16 +826,23 @@ final class MZ_AI_Writer {
 					list.appendChild(c);
 				});
 			}
+			var tBtn = document.getElementById('mzai-trends-btn');
+			var tBtnLabel = tBtn ? tBtn.textContent : '';
+			var tBtnUsable = tBtn ? !tBtn.disabled : false; // ปิดไว้ตั้งแต่ต้นถ้ายังไม่มี key.
+			function setTrendsBtn(doneToday) {
+				if (!tBtn) { return; }
+				tBtn.disabled = !tBtnUsable || !!doneToday;
+				tBtn.textContent = doneToday ? 'วันนี้ดึงแล้ว (วันละ 1 ครั้ง)' : tBtnLabel;
+			}
 			if (tBox) {
 				renderTrends(TRENDS);
-				var tBtn = document.getElementById('mzai-trends-btn');
 				tBtn.addEventListener('click', function () {
 					tBtn.disabled = true;
-					var old = tBtn.textContent;
 					tBtn.textContent = 'กำลังดึงเทรนด์…';
 					post('mz_ai_trends', {}).then(function (d) { renderTrends(d); }).catch(function (e) {
 						document.getElementById('mzai-trends-meta').textContent = e.message;
-					}).then(function () { tBtn.disabled = false; tBtn.textContent = old; });
+						setTrendsBtn(false);
+					});
 				});
 			}
 
@@ -848,10 +855,10 @@ final class MZ_AI_Writer {
 				}
 				steps.textContent = ''; result.textContent = '';
 				btn.disabled = true;
-				var job, li = step('Claude กำลังเขียนบทความ');
+				var job, li = step('AI Writer กำลังเขียนบทความ');
 				post('mz_ai_write', data).then(function (d) {
 					job = d;
-					setStep(li, 'ok', 'เขียนบทความเสร็จ: ' + d.title + ' (' + d.words + ' คำ)');
+					setStep(li, 'ok', 'AI Writer เขียนบทความเสร็จ: ' + d.title + ' (' + d.words + ' คำ)');
 					if (d.usage) {
 						document.getElementById('mzai-left').textContent = d.usage.left === null ? '∞' : d.usage.left;
 						document.getElementById('mzai-used').textContent = 'ใช้ไปแล้ว ' + d.usage.used + ' บทความ';
@@ -861,7 +868,7 @@ final class MZ_AI_Writer {
 					var chain = Promise.resolve();
 					d.images.forEach(function (img, i) {
 						chain = chain.then(function () {
-							var s = step('สร้างภาพที่ ' + (i + 1) + '/' + d.images.length + (i === 0 ? ' (ภาพปก)' : ''));
+							var s = step('AI Writer กำลังสร้างภาพที่ ' + (i + 1) + '/' + d.images.length + (i === 0 ? ' (ภาพปก)' : ''));
 							return post('mz_ai_image', { job: d.job, index: i }).then(function (r) {
 								setStep(s, 'ok', 'ภาพที่ ' + (i + 1) + ' เสร็จ' + (r.credit ? ' — ' + r.credit : ''));
 							}).catch(function (e) {
@@ -871,7 +878,7 @@ final class MZ_AI_Writer {
 					});
 					return chain;
 				}).then(function () {
-					var s = step(data.status === 'publish' ? 'กำลังเผยแพร่บทความ' : 'กำลังบันทึกฉบับร่าง');
+					var s = step(data.status === 'publish' ? 'AI Writer กำลังเผยแพร่บทความ' : 'AI Writer กำลังบันทึกฉบับร่าง');
 					return post('mz_ai_create', { job: job.job, status: data.status }).then(function (r) { setStep(s, 'ok', r.message); return r; });
 				}).then(function (r) {
 					var box = el('div', { 'class': 'mzai-done' });
@@ -1013,7 +1020,7 @@ final class MZ_AI_Writer {
 			wp_send_json_error( $ref ? 'กรุณาใส่หัวข้อและเนื้อข่าวต้นฉบับ (กด "ดึงเนื้อข่าว" หรือวางเอง)' : 'กรุณาใส่หัวข้อและเนื้อหาโดยสังเขป' );
 		}
 		if ( ! $s['anthropic_key'] ) {
-			wp_send_json_error( 'ยังไม่ได้ใส่ API key ของ Claude ในหน้าตั้งค่า' );
+			wp_send_json_error( 'ยังไม่ได้ใส่ API key ของ AI Writer ในหน้าตั้งค่า' );
 		}
 		$quota = self::usage();
 		if ( $quota['limit'] && $quota['left'] <= 0 ) {
@@ -1132,7 +1139,7 @@ final class MZ_AI_Writer {
 			)
 		);
 		if ( is_wp_error( $r ) ) {
-			return new WP_Error( 'mzai', 'เชื่อมต่อ Claude ไม่ได้: ' . $r->get_error_message() );
+			return new WP_Error( 'mzai', 'เชื่อมต่อ AI Writer ไม่ได้: ' . $r->get_error_message() );
 		}
 		$code = wp_remote_retrieve_response_code( $r );
 		$j    = json_decode( wp_remote_retrieve_body( $r ), true );
@@ -1142,20 +1149,20 @@ final class MZ_AI_Writer {
 				return new WP_Error( 'mzai_fallback', $msg );
 			}
 			$th = array(
-				401 => 'API key ของ Claude ไม่ถูกต้อง',
-				402 => 'เครดิต Claude หมด กรุณาเติมเงินที่ platform.claude.com',
+				401 => 'API key ของ AI Writer ไม่ถูกต้อง (ตรวจในหน้าตั้งค่า)',
+				402 => 'เครดิต AI หมด แจ้งผู้ดูแลเว็บให้เติมเครดิต',
 				403 => 'API key นี้ไม่มีสิทธิ์ใช้โมเดลที่เลือก',
 				429 => 'เรียกใช้ถี่เกินไปหรือเกินวงเงิน รอสักครู่แล้วลองใหม่',
-				529 => 'Claude มีผู้ใช้หนาแน่น ลองใหม่อีกครั้ง',
+				529 => 'AI Writer มีผู้ใช้หนาแน่น ลองใหม่อีกครั้ง',
 			);
 			if ( 400 === $code && false !== stripos( $msg, 'credit' ) ) {
-				return new WP_Error( 'mzai', 'เครดิต Claude หมด กรุณาเติมเงินที่ platform.claude.com' );
+				return new WP_Error( 'mzai', 'เครดิต AI หมด แจ้งผู้ดูแลเว็บให้เติมเครดิต' );
 			}
-			return new WP_Error( 'mzai', ( isset( $th[ $code ] ) ? $th[ $code ] . ' — ' : 'Claude แจ้งข้อผิดพลาด: ' ) . $msg );
+			return new WP_Error( 'mzai', ( isset( $th[ $code ] ) ? $th[ $code ] . ' — ' : 'AI Writer แจ้งข้อผิดพลาด: ' ) . $msg );
 		}
 		$stop = isset( $j['stop_reason'] ) ? $j['stop_reason'] : '';
 		if ( 'refusal' === $stop ) {
-			return new WP_Error( 'mzai', 'Claude ปฏิเสธเนื้อหานี้ ลองปรับข้อมูลที่ให้ไป' );
+			return new WP_Error( 'mzai', 'AI Writer ไม่สามารถเขียนเนื้อหานี้ได้ ลองปรับข้อมูลที่ให้ไป' );
 		}
 		if ( 'max_tokens' === $stop ) {
 			return new WP_Error( 'mzai', 'บทความยาวเกินไปจนถูกตัด ลองเลือกความยาวสั้นลง' );
@@ -1168,7 +1175,7 @@ final class MZ_AI_Writer {
 		}
 		$a = json_decode( $text, true );
 		if ( ! is_array( $a ) ) {
-			return new WP_Error( 'mzai', 'อ่านผลลัพธ์จาก Claude ไม่ได้ ลองกดอีกครั้ง' );
+			return new WP_Error( 'mzai', 'อ่านผลลัพธ์จาก AI Writer ไม่ได้ ลองกดอีกครั้ง' );
 		}
 		return $a;
 	}
@@ -1526,7 +1533,7 @@ final class MZ_AI_Writer {
 	public static function run_trends() {
 		$s = self::settings();
 		if ( ! $s['anthropic_key'] ) {
-			return new WP_Error( 'mzai', 'ยังไม่ได้ใส่ API key ของ Claude ในหน้าตั้งค่า' );
+			return new WP_Error( 'mzai', 'ยังไม่ได้ใส่ API key ของ AI Writer ในหน้าตั้งค่า' );
 		}
 		list( $items, $ok, $failed ) = self::collect_feeds( self::parse_feeds( $s['trend_feeds'] ) );
 		if ( ! $items ) {
@@ -1599,6 +1606,12 @@ final class MZ_AI_Writer {
 		return $data;
 	}
 
+	/** วันนี้ (ตามเวลาของเว็บ) ดึงเทรนด์ไปแล้วหรือยัง: จำกัดวันละ 1 ครั้งทั้งกดเองและอัตโนมัติ. */
+	private static function trends_today( $d = null ) {
+		$d = null === $d ? get_option( self::TRENDS ) : $d;
+		return is_array( $d ) && ! empty( $d['t'] ) && wp_date( 'Y-m-d' ) === wp_date( 'Y-m-d', (int) $d['t'] );
+	}
+
 	/** ข้อมูลเทรนด์ล่าสุดสำหรับหน้าเขียน (null ถ้ายังไม่เคยดึง). */
 	public static function trends_payload() {
 		$d = get_option( self::TRENDS );
@@ -1611,6 +1624,7 @@ final class MZ_AI_Writer {
 			'feeds'   => count( (array) $d['ok'] ) . ' แหล่ง' . ( ! empty( $d['failed'] ) ? ' (ดึงไม่ได้: ' . implode( ', ', (array) $d['failed'] ) . ')' : '' ),
 			'summary' => $d['summary'],
 			'topics'  => $d['topics'],
+			'today'   => $today,
 		);
 	}
 
@@ -1620,9 +1634,8 @@ final class MZ_AI_Writer {
 			wp_send_json_error( 'เทรนด์วันนี้ถูกปิดอยู่' );
 		}
 		$d = get_option( self::TRENDS );
-		if ( is_array( $d ) && ! empty( $d['t'] ) && time() - (int) $d['t'] < self::TRENDS_COOLDOWN ) {
-			$wait = (int) ceil( ( self::TRENDS_COOLDOWN - ( time() - (int) $d['t'] ) ) / 60 );
-			wp_send_json_error( 'เพิ่งอัปเดตไปเมื่อ ' . wp_date( 'H:i', $d['t'] ) . ' น. กดใหม่ได้อีกใน ' . $wait . ' นาที (กันค่า API)' );
+		if ( self::trends_today( $d ) ) {
+			wp_send_json_error( 'วันนี้ดึงเทรนด์ไปแล้วเมื่อ ' . wp_date( 'H:i', $d['t'] ) . ' น. (ดึงได้วันละ 1 ครั้ง) ดึงใหม่ได้พรุ่งนี้' );
 		}
 		if ( get_transient( 'mz_ai_trends_lock' ) ) {
 			wp_send_json_error( 'กำลังดึงเทรนด์อยู่ รอสักครู่แล้วรีเฟรชหน้า' );
@@ -1644,8 +1657,8 @@ final class MZ_AI_Writer {
 		if ( class_exists( 'MZ_Control_Panel' ) && is_callable( array( 'MZ_Control_Panel', 'ai_level' ) ) && 'off' === MZ_Control_Panel::ai_level() ) {
 			return;
 		}
-		if ( get_transient( 'mz_ai_trends_lock' ) ) {
-			return;
+		if ( get_transient( 'mz_ai_trends_lock' ) || self::trends_today() ) {
+			return; // วันนี้ดึงไปแล้ว (เช่น กดเองก่อน 06:00) ไม่ดึงซ้ำ.
 		}
 		set_transient( 'mz_ai_trends_lock', 1, 300 );
 		if ( function_exists( 'set_time_limit' ) ) {
@@ -1734,13 +1747,13 @@ final class MZ_AI_Writer {
 			$r = $try( $body );
 		}
 		if ( is_wp_error( $r ) ) {
-			return new WP_Error( 'mzai', 'เชื่อมต่อ Gemini ไม่ได้: ' . $r->get_error_message() );
+			return new WP_Error( 'mzai', 'เชื่อมต่อระบบสร้างภาพไม่ได้: ' . $r->get_error_message() );
 		}
 		$code = wp_remote_retrieve_response_code( $r );
 		$j    = json_decode( wp_remote_retrieve_body( $r ), true );
 		if ( 200 !== $code ) {
 			$msg = isset( $j['error']['message'] ) ? $j['error']['message'] : 'HTTP ' . $code;
-			return new WP_Error( 'mzai', 'Gemini แจ้งข้อผิดพลาด: ' . $msg );
+			return new WP_Error( 'mzai', 'ระบบสร้างภาพแจ้งข้อผิดพลาด: ' . $msg );
 		}
 		foreach ( (array) ( isset( $j['candidates'][0]['content']['parts'] ) ? $j['candidates'][0]['content']['parts'] : array() ) as $part ) {
 			$inline = isset( $part['inlineData'] ) ? $part['inlineData'] : ( isset( $part['inline_data'] ) ? $part['inline_data'] : null );
@@ -1754,23 +1767,23 @@ final class MZ_AI_Writer {
 			}
 		}
 		$why = isset( $j['candidates'][0]['finishReason'] ) ? ' (' . $j['candidates'][0]['finishReason'] . ')' : '';
-		return new WP_Error( 'mzai', 'Gemini ไม่ได้ส่งภาพกลับมา' . $why );
+		return new WP_Error( 'mzai', 'AI Writer สร้างภาพไม่สำเร็จ' . $why );
 	}
 
 	private static function unsplash_image( $s, $query, $i ) {
 		$h = array( 'Authorization' => 'Client-ID ' . $s['unsplash_key'], 'Accept-Version' => 'v1' );
 		$r = wp_remote_get( add_query_arg( array( 'query' => rawurlencode( $query ), 'orientation' => 'landscape', 'per_page' => 10, 'content_filter' => 'high' ), 'https://api.unsplash.com/search/photos' ), array( 'timeout' => 30, 'headers' => $h ) );
 		if ( is_wp_error( $r ) ) {
-			return new WP_Error( 'mzai', 'เชื่อมต่อ Unsplash ไม่ได้: ' . $r->get_error_message() );
+			return new WP_Error( 'mzai', 'เชื่อมต่อคลังภาพไม่ได้: ' . $r->get_error_message() );
 		}
 		$j = json_decode( wp_remote_retrieve_body( $r ), true );
 		if ( 200 !== wp_remote_retrieve_response_code( $r ) || empty( $j['results'] ) ) {
-			return new WP_Error( 'mzai', 'ไม่พบภาพใน Unsplash สำหรับ "' . $query . '"' );
+			return new WP_Error( 'mzai', 'ไม่พบภาพในคลังภาพสำหรับ "' . $query . '"' );
 		}
 		$p   = $j['results'][ $i % count( $j['results'] ) ];
 		$img = wp_remote_get( add_query_arg( array( 'w' => 1600, 'q' => 80, 'fm' => 'jpg' ), $p['urls']['raw'] ), array( 'timeout' => 60 ) );
 		if ( is_wp_error( $img ) || 200 !== wp_remote_retrieve_response_code( $img ) ) {
-			return new WP_Error( 'mzai', 'ดาวน์โหลดภาพจาก Unsplash ไม่ได้' );
+			return new WP_Error( 'mzai', 'ดาวน์โหลดภาพจากคลังภาพไม่ได้' );
 		}
 		// ตามเงื่อนไข Unsplash: แจ้งการดาวน์โหลด และใส่เครดิตช่างภาพ.
 		if ( ! empty( $p['links']['download_location'] ) ) {

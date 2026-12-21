@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ Package Control (All-in-one)
  * Description: หน้าเดียวสำหรับผู้ดูแลเว็บ เปิด/ปิดแพ็กเกจที่ใช้บนเว็บ: ส่วน YouTube, ส่วน Facebook, AI เขียนบทความ (และใครใช้ได้) ข่าวต่างประเทศ เทรนด์วันนี้, SEO, สถิติแบนเนอร์ (และใครดูได้) พร้อมดูสถานะล็อกเว็บ
- * Version: 1.5.0
+ * Version: 1.6.0
  *
  * วางไว้ใน wp-content/mu-plugins/ เมนู: wp-admin > "Package Control" (เฉพาะ Administrator)
  * ไม่ได้เก็บค่าซ้ำ แต่ละสวิตช์อ่าน/เขียนค่าเดิมของปลั๊กอินนั้น จึงตรงกับหน้าตั้งค่าเดิมเสมอ:
@@ -157,6 +157,19 @@ final class MZ_Control_Panel {
 				'manage'  => 'admin.php?page=mz-line-oa',
 				'manage_label' => 'ตั้งค่า LINE OA / ส่งทดสอบ',
 			),
+			'car_compare'  => array(
+				'title'   => 'เปรียบเทียบรถ',
+				'icon'    => 'dashicons-car',
+				'desc'    => 'หน้า "เปรียบเทียบรถ" ในเมนูหลัก รถใหม่ทุกรุ่นที่ขายในไทย อัปเดตทุกวัน (เรียก AI ค้นเว็บเฉพาะยี่ห้อที่มีข่าวหรือหน้าราคาเปลี่ยน)',
+				'choices' => array(
+					'auto'   => array( 'อัปเดตอัตโนมัติ', 'ทุกวัน ค่าที่ผิดปกติรอตรวจก่อน' ),
+					'review' => array( 'รอตรวจทุกครั้ง', 'ทุกวัน ขึ้นเว็บเมื่อกดอนุมัติ' ),
+					'off'    => array( 'ปิด', 'ซ่อนเมนู/หน้า และหยุดอัปเดต' ),
+				),
+				'ready'   => class_exists( 'MZ_Car_Compare' ),
+				'manage'  => 'admin.php?page=mz-car-compare',
+				'manage_label' => 'รุ่นรถ / รอตรวจ / ตั้งค่า',
+			),
 			'cookie'       => array(
 				'title'   => 'แบนเนอร์คุกกี้ PDPA',
 				'icon'    => 'dashicons-shield',
@@ -194,6 +207,8 @@ final class MZ_Control_Panel {
 				return class_exists( 'MZ_Cookie_Consent' ) ? MZ_Cookie_Consent::mode() : null;
 			case 'seo':
 				return class_exists( 'MZ_SEO' ) ? MZ_SEO::mode() : null;
+			case 'car_compare':
+				return class_exists( 'MZ_Car_Compare' ) ? MZ_Car_Compare::mode() : null;
 		}
 		return null;
 	}
@@ -285,6 +300,9 @@ final class MZ_Control_Panel {
 				case 'seo':
 					MZ_SEO::set_mode( $val ); // ล้างแคชหน้าเว็บเอง.
 					break;
+				case 'car_compare':
+					MZ_Car_Compare::set_mode( $val ); // ตั้ง/ยกเลิก cron และล้างแคชเอง.
+					break;
 			}
 			self::log( $key, $was, $val );
 		}
@@ -319,7 +337,7 @@ final class MZ_Control_Panel {
 		if ( in_array( $val, array( '0', 'off' ), true ) ) {
 			return 'off';
 		}
-		if ( in_array( $val, array( 'admin', 'hidden', 'manual' ), true ) ) {
+		if ( in_array( $val, array( 'admin', 'hidden', 'manual', 'review' ), true ) ) {
 			return 'limited';
 		}
 		return 'on';
@@ -339,6 +357,9 @@ final class MZ_Control_Panel {
 		}
 		if ( 'seo' === $key && class_exists( 'MZ_SEO' ) ) {
 			return MZ_SEO::summary();
+		}
+		if ( 'car_compare' === $key && class_exists( 'MZ_Car_Compare' ) ) {
+			return MZ_Car_Compare::summary();
 		}
 		if ( 'line_oa' === $key && class_exists( 'MZ_Line_OA' ) ) {
 			return MZ_Line_OA::summary();

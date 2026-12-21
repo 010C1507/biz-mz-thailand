@@ -1,4 +1,4 @@
-# เปรียบเทียบรถ (mz-car-compare 1.0.0) (22 ธ.ค. 2026)
+# เปรียบเทียบรถ (mz-car-compare 1.0.1) (22 ธ.ค. 2026)
 - ไฟล์บนเว็บ: `wp-content/mu-plugins/mz-car-compare.php` และโฟลเดอร์ `wp-content/mu-plugins/mz-car-compare/` (`app.js`, `app.css`, `seed.json`)
   (สำเนา: `mu-plugins/mz-car-compare.php`, `mu-plugins/mz-car-compare/`)
 - หน้าเว็บ: `/car-compare/` (shortcode `[mz_car_compare]`) ปลั๊กอินสร้างหน้าและเพิ่มลิงก์ "เปรียบเทียบรถ" ในเมนูหลักก่อน "เกี่ยวกับเรา" ให้เอง ครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
@@ -70,3 +70,6 @@
 ## ถอนการติดตั้ง
 - ปิดชั่วคราว: Package Control > เปรียบเทียบรถ > ปิด
 - ลบ: ลบ `mz-car-compare.php` และโฟลเดอร์ `mz-car-compare/` แล้วลบหน้า "เปรียบเทียบรถ" และลิงก์เมนู (รูปลักษณ์ > เมนู) ลบ option `mz_cc_*` ได้ถ้าต้องการ
+
+## แก้ไข 1.0.1 (21 ธ.ค. 2026)
+- API ตอบ 400 "Country code TH is not supported" เมื่อใส่ `user_location.country = TH` ให้ web_search จึงเอา `user_location` ออกจากทั้งงานรายวันและงานดึงรายละเอียด (คำสั่งและคำค้นเป็นภาษาไทย/ระบุประเทศไทยอยู่แล้ว)

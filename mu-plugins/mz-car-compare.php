@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ เปรียบเทียบรถ
  * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ตรวจรายชื่อรุ่นวันละครั้ง ส่วนรายละเอียดดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกรุ่นนั้น จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * วางไว้ใน wp-content/mu-plugins/ คู่กับโฟลเดอร์ mz-car-compare/ (app.js, app.css, seed.json)
  * หน้าเว็บ: shortcode [mz_car_compare] ปลั๊กอินสร้างหน้า "เปรียบเทียบรถ" (/car-compare/) และเพิ่มในเมนูหลักให้เองครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class MZ_Car_Compare {
 
-	const VERSION   = '1.0.0';
+	const VERSION   = '1.0.1';
 	const OPT       = 'mz_cc_settings';
 	const DATA      = 'mz_cc_models';
 	const PENDING   = 'mz_cc_pending';
@@ -855,8 +855,7 @@ final class MZ_Car_Compare {
 				array(
 					'type'          => 'web_search_20260318',
 					'name'          => 'web_search',
-					'max_uses'      => max( 1, min( 15, (int) $s['max_search'] ) ),
-					'user_location' => array( 'type' => 'approximate', 'country' => 'TH', 'timezone' => 'Asia/Bangkok' ),
+					'max_uses' => max( 1, min( 15, (int) $s['max_search'] ) ),
 				) + ( self::blocked_domains() ? array( 'blocked_domains' => self::blocked_domains() ) : array() ),
 				array(
 					'type'               => 'web_fetch_20260318',
@@ -995,7 +994,6 @@ final class MZ_Car_Compare {
 					'type'          => 'web_search_20260318',
 					'name'          => 'web_search',
 					'max_uses'      => 2,
-					'user_location' => array( 'type' => 'approximate', 'country' => 'TH', 'timezone' => 'Asia/Bangkok' ),
 				) + $block,
 				self::specs_tool(),
 			),

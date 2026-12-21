@@ -1,19 +1,20 @@
 <?php
 /**
  * Plugin Name: MZ เปรียบเทียบรถ
- * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ข้อมูลอัปเดตวันละครั้งโดย AI ค้นเว็บทีละยี่ห้อ จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
+ * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ตรวจรายชื่อรุ่นวันละครั้ง ส่วนรายละเอียดดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกรุ่นนั้น จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
  * Version: 1.0.0
  *
  * วางไว้ใน wp-content/mu-plugins/ คู่กับโฟลเดอร์ mz-car-compare/ (app.js, app.css, seed.json)
  * หน้าเว็บ: shortcode [mz_car_compare] ปลั๊กอินสร้างหน้า "เปรียบเทียบรถ" (/car-compare/) และเพิ่มในเมนูหลักให้เองครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
  * ข้อมูล: option mz_cc_models (รุ่นรถ), mz_cc_pending (รอตรวจ), mz_cc_settings, mz_cc_state, mz_cc_log, mz_cc_spend
- * อัปเดตรายวันแบบประหยัด (wp-cron mz_cc_daily ตามชั่วโมงที่ตั้ง):
- *   1) โปรแกรมธรรมดา (ไม่ใช้ AI): อ่านหัวข่าว RSS รถไทย และหน้าราคาทางการของยี่ห้อที่ใส่ลิงก์ไว้ เทียบตัวเลขราคากับเมื่อวาน
- *   2) Claude Haiku อ่านหัวข่าววันละ 1 ครั้ง (ไม่ค้นเว็บ) บอกว่ายี่ห้อไหนมีรุ่นใหม่/ปรับราคา/เลิกขาย
- *   3) เรียก Claude + web search เฉพาะยี่ห้อที่มีการเปลี่ยนแปลง ยี่ห้อที่ยังไม่เคยมีข้อมูล และยี่ห้อที่ครบรอบตรวจเต็ม (ค่าเริ่มต้น 30 วัน)
- *   mz_cc_step ทำทีละยี่ห้อ ส่งผลกลับผ่าน tool submit_lineup (API key เดียวกับ AI เขียนบทความ ไม่เก็บ key ใหม่)
- *   ค่าที่ผิดปกติ (ราคาเปลี่ยนเกิน 25%, มิติเปลี่ยนเกิน 3%, รุ่นหายหลายรุ่นพร้อมกัน) เข้าคิวรอตรวจแทนการขึ้นเว็บทันที
- *   รุ่นที่ไม่พบ 3 รอบติดกันจึงถูกนำออก มีเพดานงบรายเดือน (USD) เกินแล้วหยุดเอง
+ * งานรายวัน (wp-cron mz_cc_daily) เก็บแค่ "รายชื่อรุ่น" (ชื่อ ประเภทตัวถัง ลิงก์หน้ารุ่นทางการ) ไม่ดึงราคา/สเปก:
+ *   1) โปรแกรมธรรมดา (ไม่ใช้ AI): อ่านหัวข่าว RSS รถไทย และหน้ารวมรุ่นทางการของยี่ห้อที่ใส่ลิงก์ไว้ เทียบกับเมื่อวาน
+ *   2) Claude Haiku อ่านหัวข่าววันละ 1 ครั้ง (ไม่ค้นเว็บ) บอกว่ายี่ห้อไหนมีรุ่นใหม่/เลิกขาย
+ *   3) เรียก Claude + web search เฉพาะยี่ห้อที่มีการเปลี่ยนแปลง ยังไม่เคยมีข้อมูล หรือครบรอบตรวจ (ค่าเริ่มต้น 30 วัน) ทีละยี่ห้อผ่าน mz_cc_step
+ *   รุ่นหายหลายรุ่นพร้อมกันเข้าคิวรอตรวจ รุ่นที่ไม่พบ 3 รอบติดกันจึงถูกนำออก
+ * รายละเอียด (ราคา ขุมพลัง มิติตัวถัง) ดึงเฉพาะเมื่อผู้ชมเลือกรุ่นนั้น (AJAX mzcc_spec -> คิว mz_cc_spec_step) แล้วเก็บไว้
+ *   ไม่มีการดึงเองเบื้องหลัง กันยิงด้วยจำนวนต่อวัน จำนวนต่อ IP ต่อชั่วโมง และเพดานงบรายเดือน (USD)
+ *   ใช้ API key เดียวกับ AI เขียนบทความ ไม่เก็บ key ใหม่
  * ถอนการติดตั้ง: ลบไฟล์นี้และโฟลเดอร์ mz-car-compare/ หน้า "เปรียบเทียบรถ" จะเหลือแค่ข้อความ shortcode (ลบหน้าและเมนูได้ในหลังบ้าน)
  */
 
@@ -31,6 +32,10 @@ final class MZ_Car_Compare {
 	const CRON      = 'mz_cc_daily';
 	const STEP      = 'mz_cc_step';
 	const LOCK      = 'mz_cc_lock';
+	const SPECQ     = 'mz_cc_specq';
+	const SPECDAY   = 'mz_cc_specday';
+	const SPEC_STEP = 'mz_cc_spec_step';
+	const SPEC_LOCK = 'mz_cc_spec_lock';
 	const CAP       = 'manage_options';
 	const SLUG      = 'mz-car-compare';
 	const API_VER   = '2026-10-21';
@@ -99,7 +104,6 @@ final class MZ_Car_Compare {
 			"\n",
 			array(
 				'ข่าวเปิดตัว/ราคารถใหม่ | ' . $g( 'เปิดตัว ราคา รถยนต์ ไทย' ),
-				'ข่าวปรับราคา | ' . $g( 'ปรับราคา รถยนต์' ),
 				'ข่าวรถ EV | ' . $g( 'รถยนต์ไฟฟ้า ราคา เปิดตัว ไทย' ),
 				'ข่าวเลิกขาย | ' . $g( 'ยุติการจำหน่าย OR ยุติการผลิต รถยนต์ ไทย' ),
 			)
@@ -115,7 +119,10 @@ final class MZ_Car_Compare {
 			'news_scan'   => 1,     // ให้ Haiku อ่านหัวข่าว RSS วันละครั้ง.
 			'run_hour'    => 3,     // เริ่มงานรายวันกี่โมง (เวลาเว็บ).
 			'budget_usd'  => 15,    // เพดานค่าใช้จ่ายต่อเดือน (USD) 0 = ไม่จำกัด.
-			'max_search'  => 5,     // ค้นเว็บได้สูงสุดกี่ครั้งต่อยี่ห้อ.
+			'max_search'  => 3,     // ค้นเว็บได้สูงสุดกี่ครั้งต่อยี่ห้อ (หาแค่ชื่อรุ่น).
+			'spec_daily_max' => 80, // ดึงสเปกรวมทุกทางไม่เกินกี่รุ่นต่อวัน.
+			'spec_per_ip'    => 6,  // ผู้ชม 1 คน (IP) ขอดึงสเปกได้กี่รุ่นต่อชั่วโมง.
+			'detail_days'    => 30, // รายละเอียดเก่ากว่านี้ ดึงใหม่เมื่อมีคนเลือกรุ่นนั้น.
 			'brands'      => self::default_brands(),
 			'feeds'       => self::default_feeds(),
 			'blocked'     => 'bangkokmotorhaus.com', // เว็บที่ห้ามดึงข้อมูลอัตโนมัติตามข้อตกลงของเขา: AI จะไม่ค้น/เปิดเว็บเหล่านี้.
@@ -132,6 +139,9 @@ final class MZ_Car_Compare {
 		add_filter( 'wp_nav_menu_objects', array( __CLASS__, 'hide_menu_item' ) );
 		add_action( self::CRON, array( __CLASS__, 'cron_daily' ) );
 		add_action( self::STEP, array( __CLASS__, 'cron_step' ) );
+		add_action( self::SPEC_STEP, array( __CLASS__, 'cron_spec_step' ) );
+		add_action( 'wp_ajax_mzcc_spec', array( __CLASS__, 'ajax_spec' ) );
+		add_action( 'wp_ajax_nopriv_mzcc_spec', array( __CLASS__, 'ajax_spec' ) );
 		add_action( 'admin_init', array( __CLASS__, 'maybe_create_page' ) );
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		foreach ( array( 'save', 'run', 'review', 'model', 'import' ) as $a ) {
@@ -319,6 +329,7 @@ final class MZ_Car_Compare {
 			if ( $c ) {
 				$c['id']         = sanitize_title( $r['id'] );
 				$c['checked']    = isset( $r['checked'] ) ? sanitize_text_field( $r['checked'] ) : '';
+				$c['spec_checked'] = $c['spec'] ? $c['checked'] : '';
 				$out[ $c['id'] ] = $c;
 			}
 		}
@@ -335,7 +346,62 @@ final class MZ_Car_Compare {
 		return ( $v >= $min && $v <= $max ) ? $v : null;
 	}
 
-	/** คืน array ที่สะอาดของรุ่นหนึ่ง หรือ null ถ้าข้อมูลไม่พอ (ต้องมีชื่อ ยาว กว้าง สูง). */
+	/** ค่าของรายชื่อรุ่น (ตรวจรายวัน) และค่าสเปก (ดึงจากเว็บผู้ผลิตทีละรุ่น เก็บไว้). */
+	/** งานรายวันเก็บแค่นี้: ชื่อรุ่น ประเภทตัวถัง และลิงก์หน้ารุ่นบนเว็บทางการ. */
+	const LINEUP_KEYS = array( 'name', 'short', 'body', 'url' );
+	/** รายละเอียดที่ดึงเมื่อผู้ชมเลือกรุ่นนั้นเท่านั้น. */
+	const INFO_KEYS = array( 'segmentLabel', 'powerType', 'powerDetail', 'priceMin', 'priceMax', 'note' );
+	const SPEC_KEYS = array( 'length', 'width', 'height', 'wheelbase', 'groundClearance', 'turningRadius', 'seats', 'doors' );
+
+	/** ค่าสเปกที่ผ่านการตรวจ หรือ null ถ้าไม่มี ยาว กว้าง สูง ที่ใช้ได้. */
+	public static function clean_specs( $r ) {
+		if ( ! is_array( $r ) ) {
+			return null;
+		}
+		$len = self::int_in( isset( $r['length'] ) ? $r['length'] : null, 2400, 6500 );
+		$wid = self::int_in( isset( $r['width'] ) ? $r['width'] : null, 1300, 2300 );
+		$hei = self::int_in( isset( $r['height'] ) ? $r['height'] : null, 1000, 2600 );
+		if ( ! $len || ! $wid || ! $hei ) {
+			return null;
+		}
+		$tr = isset( $r['turningRadius'] ) && is_numeric( $r['turningRadius'] ) ? round( (float) $r['turningRadius'], 2 ) : null;
+		if ( null !== $tr && ( $tr < 3.5 || $tr > 8.5 ) ) {
+			$tr = null;
+		}
+		$txt = function ( $k ) use ( $r ) {
+			return isset( $r[ $k ] ) && is_scalar( $r[ $k ] ) ? mb_substr( trim( sanitize_text_field( (string) $r[ $k ] ) ), 0, 40 ) : '';
+		};
+		return array(
+			'length'          => $len,
+			'width'           => $wid,
+			'height'          => $hei,
+			'wheelbase'       => self::int_in( isset( $r['wheelbase'] ) ? $r['wheelbase'] : null, 1700, 4200 ),
+			'groundClearance' => self::int_in( isset( $r['groundClearance'] ) ? $r['groundClearance'] : null, 70, 400 ),
+			'turningRadius'   => $tr,
+			'seats'           => $txt( 'seats' ),
+			'doors'           => $txt( 'doors' ),
+		);
+	}
+
+	public static function clean_urls( $list, $max = 4 ) {
+		$src = array();
+		foreach ( (array) $list as $u ) {
+			$u = is_string( $u ) ? esc_url_raw( trim( $u ), array( 'http', 'https' ) ) : '';
+			$h = $u ? strtolower( preg_replace( '/^www\./', '', (string) wp_parse_url( $u, PHP_URL_HOST ) ) ) : '';
+			if ( ! $u || ! $h || in_array( $h, self::blocked_domains(), true ) ) {
+				continue;
+			}
+			if ( ! in_array( $u, $src, true ) && count( $src ) < $max ) {
+				$src[] = $u;
+			}
+		}
+		return $src;
+	}
+
+	/**
+	 * คืน array ที่สะอาดของรุ่นหนึ่ง หรือ null ถ้าไม่มีชื่อ.
+	 * ถ้ามี ยาว กว้าง สูง ที่ใช้ได้ = มีสเปก ('spec' => true) ไม่งั้นค่าสเปกเป็น null รอดึงจากเว็บผู้ผลิต.
+	 */
 	public static function clean_model( $r, $brand ) {
 		if ( ! is_array( $r ) ) {
 			return null;
@@ -344,14 +410,12 @@ final class MZ_Car_Compare {
 			return isset( $r[ $k ] ) && is_scalar( $r[ $k ] ) ? mb_substr( trim( sanitize_text_field( (string) $r[ $k ] ) ), 0, $len ) : '';
 		};
 		$name = $txt( 'name', 90 );
-		$len  = self::int_in( isset( $r['length'] ) ? $r['length'] : null, 2400, 6500 );
-		$wid  = self::int_in( isset( $r['width'] ) ? $r['width'] : null, 1300, 2300 );
-		$hei  = self::int_in( isset( $r['height'] ) ? $r['height'] : null, 1000, 2600 );
-		if ( '' === $name || ! $len || ! $wid || ! $hei ) {
+		if ( '' === $name ) {
 			return null;
 		}
+		$spec = self::clean_specs( $r );
 		$body  = isset( $r['body'] ) && isset( self::bodies()[ $r['body'] ] ) ? $r['body'] : 'suv';
-		$power = isset( $r['powerType'] ) && isset( self::powers()[ $r['powerType'] ] ) ? $r['powerType'] : 'ICE';
+		$power = isset( $r['powerType'] ) && isset( self::powers()[ $r['powerType'] ] ) ? $r['powerType'] : '';
 		$pmin  = self::int_in( isset( $r['priceMin'] ) ? $r['priceMin'] : null, 150000, 90000000 );
 		$pmax  = self::int_in( isset( $r['priceMax'] ) ? $r['priceMax'] : null, 150000, 90000000 );
 		if ( $pmin && ( ! $pmax || $pmax < $pmin ) ) {
@@ -360,19 +424,12 @@ final class MZ_Car_Compare {
 		if ( ! $pmin && $pmax ) {
 			$pmin = $pmax;
 		}
-		$tr = isset( $r['turningRadius'] ) && is_numeric( $r['turningRadius'] ) ? round( (float) $r['turningRadius'], 2 ) : null;
-		if ( null !== $tr && ( $tr < 3.5 || $tr > 8.5 ) ) {
-			$tr = null;
-		}
-		$src = array();
-		foreach ( (array) ( isset( $r['sources'] ) ? $r['sources'] : array() ) as $u ) {
-			$u = is_string( $u ) ? esc_url_raw( $u, array( 'http', 'https' ) ) : '';
-			if ( $u && count( $src ) < 4 ) {
-				$src[] = $u;
-			}
-		}
 		$brand = '' !== $brand ? self::brand_name( $brand ) : $txt( 'brand', 40 );
 		$short = $txt( 'short', 40 );
+		$url   = self::clean_urls( array( isset( $r['url'] ) ? $r['url'] : '' ), 1 );
+		$empty = array_fill_keys( self::SPEC_KEYS, null );
+		$empty['seats'] = $txt( 'seats', 40 );
+		$empty['doors'] = $txt( 'doors', 40 );
 		return array(
 			'name'            => $name,
 			'short'           => '' !== $short ? $short : $name,
@@ -381,19 +438,13 @@ final class MZ_Car_Compare {
 			'segmentLabel'    => $txt( 'segmentLabel', 60 ),
 			'powerType'       => $power,
 			'powerDetail'     => $txt( 'powerDetail', 90 ),
-			'length'          => $len,
-			'width'           => $wid,
-			'height'          => $hei,
-			'wheelbase'       => self::int_in( isset( $r['wheelbase'] ) ? $r['wheelbase'] : null, 1700, 4200 ),
-			'groundClearance' => self::int_in( isset( $r['groundClearance'] ) ? $r['groundClearance'] : null, 70, 400 ),
-			'turningRadius'   => $tr,
-			'seats'           => $txt( 'seats', 40 ),
-			'doors'           => $txt( 'doors', 40 ),
 			'priceMin'        => $pmin,
 			'priceMax'        => $pmax,
 			'note'            => $txt( 'note', 160 ),
-			'sources'         => $src,
-		);
+			'url'             => $url ? $url[0] : '',
+			'sources'         => self::clean_urls( isset( $r['sources'] ) ? $r['sources'] : array() ),
+			'spec'            => (bool) $spec,
+		) + ( $spec ? $spec : $empty );
 	}
 
 	/* ------------------------------------------------------------ cron */
@@ -405,6 +456,7 @@ final class MZ_Car_Compare {
 				wp_clear_scheduled_hook( self::CRON );
 			}
 			wp_clear_scheduled_hook( self::STEP );
+			wp_clear_scheduled_hook( self::SPEC_STEP );
 			return;
 		}
 		$hour = max( 0, min( 23, (int) self::settings()['run_hour'] ) );
@@ -455,7 +507,7 @@ final class MZ_Car_Compare {
 			$old = isset( $st['hashes'][ $key ] ) ? $st['hashes'][ $key ] : '';
 			$st['hashes'][ $key ] = $hash;
 			if ( $old && $old !== $hash && ! isset( $why[ $key ] ) ) {
-				$why[ $key ] = 'หน้าราคาทางการเปลี่ยน';
+				$why[ $key ] = 'หน้ารวมรุ่นทางการเปลี่ยน';
 			}
 		}
 		self::save_state( $st );
@@ -557,7 +609,7 @@ final class MZ_Car_Compare {
 	}
 
 	/**
-	 * ให้ Claude Haiku อ่านหัวข่าว (ไม่ค้นเว็บ) แล้วบอกว่ายี่ห้อไหนมีรุ่นใหม่เปิดราคา/ปรับราคา/เลิกขายในไทย.
+	 * ให้ Claude Haiku อ่านหัวข่าว (ไม่ค้นเว็บ) แล้วบอกว่ายี่ห้อไหนมีรุ่นใหม่เปิดตัวหรือเลิกขายในไทย.
 	 * คืน key => เหตุผล หรือ WP_Error.
 	 */
 	public static function scan_news( $rows ) {
@@ -595,7 +647,7 @@ final class MZ_Car_Compare {
 		$body   = array(
 			'model'         => 'claude-haiku-5-5',
 			'max_tokens'    => 4000,
-			'system'        => 'คุณคัดหัวข่าวรถยนต์ไทย เลือกเฉพาะยี่ห้อที่ข่าวบอกว่ามีรุ่นใหม่เปิดตัวพร้อมราคาในไทย ปรับราคาในไทย หรือเลิกจำหน่ายในไทย ข่าวต่างประเทศ ข่าวยอดขาย โปรโมชันส่วนลด และข่าวทั่วไปไม่นับ reason เป็นภาษาไทยสั้น ๆ ไม่เกิน 60 ตัวอักษร ถ้าไม่มีให้ส่ง brands ว่าง',
+			'system'        => 'คุณคัดหัวข่าวรถยนต์ไทย เลือกเฉพาะยี่ห้อที่ข่าวบอกว่ามีรุ่นใหม่เปิดตัวขายในไทย หรือเลิกจำหน่ายรุ่นใดในไทย ข่าวปรับราคา ข่าวต่างประเทศ ข่าวยอดขาย โปรโมชันส่วนลด และข่าวทั่วไปไม่นับ reason เป็นภาษาไทยสั้น ๆ ไม่เกิน 60 ตัวอักษร ถ้าไม่มีให้ส่ง brands ว่าง',
 			'messages'      => array(
 				array(
 					'role'    => 'user',
@@ -729,38 +781,22 @@ final class MZ_Car_Compare {
 
 	/** schema ของ tool ที่ให้ Claude ส่งรายการรุ่นกลับมา (strict). */
 	private static function lineup_tool() {
-		$num  = function ( $t = 'integer' ) {
-			return array( 'type' => array( $t, 'null' ) );
-		};
 		$item = array(
 			'type'                 => 'object',
 			'additionalProperties' => false,
 			'properties'           => array(
-				'id'              => array( 'type' => 'string', 'description' => 'id เดิมจากรายการที่ให้ไปถ้าเป็นรุ่นเดียวกัน ถ้าเป็นรุ่นใหม่ให้ใส่ ""' ),
-				'name'            => array( 'type' => 'string', 'description' => 'ชื่อรุ่นเต็มตามที่ขายในไทย ไม่ต้องใส่รุ่นย่อย เช่น "Toyota Yaris Ativ HEV"' ),
-				'short'           => array( 'type' => 'string', 'description' => 'ชื่อสั้นไม่เกิน 18 ตัวอักษร เช่น "Yaris Ativ HEV"' ),
-				'body'            => array( 'type' => 'string', 'enum' => array_keys( self::bodies() ) ),
-				'segmentLabel'    => array( 'type' => 'string', 'description' => 'กลุ่มรถภาษาไทยสั้น ๆ เช่น "Eco Car", "B-SUV", "กระบะ 4 ประตู", "Luxury EV MPV"' ),
-				'powerType'       => array( 'type' => 'string', 'enum' => array_keys( self::powers() ) ),
-				'powerDetail'     => array( 'type' => 'string', 'description' => 'เครื่องยนต์/มอเตอร์ หลักของรุ่น เช่น "เบนซิน 1.2L CVT" หรือ "EV 60 kWh (480 กม. NEDC)" ถ้ามีหลายแบบให้สรุปสั้น ๆ' ),
-				'length'          => $num(),
-				'width'           => $num(),
-				'height'          => $num(),
-				'wheelbase'       => $num(),
-				'groundClearance' => $num(),
-				'turningRadius'   => $num( 'number' ),
-				'seats'           => array( 'type' => 'string', 'description' => 'เช่น "5 ที่นั่ง" หรือ "6 หรือ 7 ที่นั่ง"' ),
-				'doors'           => array( 'type' => 'string', 'description' => 'เช่น "4 ประตู", "สไลด์ไฟฟ้า 2 ฝั่ง", "2 ประตู (Spacecab)"' ),
-				'priceMin'        => $num(),
-				'priceMax'        => $num(),
-				'note'            => array( 'type' => 'string', 'description' => 'จุดเด่น/ข้อสังเกตภาษาไทย 1 ประโยค ไม่เกิน 100 ตัวอักษร' ),
-				'sources'         => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'URL ที่ใช้ยืนยันราคา/สเปก 1-3 ลิงก์ (เว็บทางการของแบรนด์ในไทยก่อน)' ),
+				'id'      => array( 'type' => 'string', 'description' => 'id เดิมจากรายการที่ให้ไปถ้าเป็นรุ่นเดียวกัน ถ้าเป็นรุ่นใหม่ให้ใส่ ""' ),
+				'name'    => array( 'type' => 'string', 'description' => 'ชื่อรุ่นเต็มตามที่ขายในไทย ไม่ต้องใส่รุ่นย่อย เช่น "Toyota Yaris Ativ HEV"' ),
+				'short'   => array( 'type' => 'string', 'description' => 'ชื่อสั้นไม่เกิน 18 ตัวอักษร เช่น "Yaris Ativ HEV"' ),
+				'body'    => array( 'type' => 'string', 'enum' => array_keys( self::bodies() ) ),
+				'url'     => array( 'type' => 'string', 'description' => 'URL หน้ารุ่นนี้บนเว็บทางการของแบรนด์ในไทย (ใช้ดึงรายละเอียดเมื่อมีคนเลือกรุ่นนี้) ถ้าไม่พบใส่ ""' ),
+				'sources' => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'URL ที่ยืนยันว่ายังขายอยู่ 1-2 ลิงก์ (เว็บทางการของแบรนด์ในไทยก่อน)' ),
 			),
-			'required'             => array( 'id', 'name', 'short', 'body', 'segmentLabel', 'powerType', 'powerDetail', 'length', 'width', 'height', 'wheelbase', 'groundClearance', 'turningRadius', 'seats', 'doors', 'priceMin', 'priceMax', 'note', 'sources' ),
+			'required'             => array( 'id', 'name', 'short', 'body', 'url', 'sources' ),
 		);
 		return array(
 			'name'         => 'submit_lineup',
-			'description'  => 'ส่งรายการรถยนต์นั่ง/กระบะ/รถตู้ใหม่ทุกรุ่นของยี่ห้อนี้ที่ยังวางขายอย่างเป็นทางการในประเทศไทย ณ วันนี้ เรียกครั้งเดียวตอนจบ',
+			'description'  => 'ส่งรายชื่อรถยนต์นั่ง/กระบะ/รถตู้ใหม่ทุกรุ่นของยี่ห้อนี้ที่ยังวางขายอย่างเป็นทางการในประเทศไทย ณ วันนี้ (ชื่อรุ่นเท่านั้น ไม่ต้องมีราคาหรือสเปก) เรียกครั้งเดียวตอนจบ',
 			'strict'       => true,
 			'input_schema' => array(
 				'type'                 => 'object',
@@ -776,15 +812,14 @@ final class MZ_Car_Compare {
 	}
 
 	private static function system_prompt() {
-		return "คุณคือผู้ช่วยฝ่ายข้อมูลของเว็บข่าวรถยนต์ไทย หน้าที่: ตรวจรายการรถใหม่ของยี่ห้อที่กำหนดที่ยังวางขายอย่างเป็นทางการในประเทศไทยวันนี้ พร้อมราคาและมิติตัวถัง แล้วส่งผลด้วย tool submit_lineup\n"
+		return "คุณคือผู้ช่วยฝ่ายข้อมูลของเว็บข่าวรถยนต์ไทย หน้าที่: ตรวจรายชื่อรุ่นรถใหม่ของยี่ห้อที่กำหนดที่ยังวางขายอย่างเป็นทางการในประเทศไทยวันนี้ พร้อมประเภทตัวถังและลิงก์หน้ารุ่นบนเว็บทางการ แล้วส่งผลด้วย tool submit_lineup\n"
+			. "ไม่ต้องหาราคา เครื่องยนต์ หรือมิติตัวถัง ระบบจะดึงรายละเอียดเองเมื่อมีผู้ชมเลือกรุ่นนั้น\n"
 			. "กติกา:\n"
-			. "- ใช้ web_search ค้นจากเว็บทางการของแบรนด์ในไทย (.co.th / ตัวแทนจำหน่ายอย่างเป็นทางการ) ก่อน แล้วค่อยเว็บข่าวรถไทยที่น่าเชื่อถือ ห้ามเดาตัวเลข\n"
-			. "- นับเฉพาะรถใหม่ที่ขายในไทยตอนนี้: รถเก๋ง แฮทช์แบ็ก SUV PPV กระบะ MPV รถตู้ แวกอน สปอร์ต ไม่รวมรถบรรทุก/รถเพื่อการพาณิชย์ขนาดใหญ่ ไม่รวมรุ่นที่ยกเลิกขายแล้วหรือยังไม่เปิดราคา\n"
-			. "- หนึ่งรุ่น = หนึ่งรายการ รวมรุ่นย่อยไว้ในช่วงราคา priceMin-priceMax (บาท ราคาขายปลีกแนะนำ ไม่รวมส่วนลด) แยกรายการเมื่อตัวถังหรือขุมพลังต่างกันชัดเจน (เช่น กระบะตอนเดียว/แค็บ/4 ประตู, รุ่นน้ำมันกับไฮบริด/EV)\n"
-			. "- มิติเป็นมิลลิเมตรตามสเปกไทย (ความยาว กว้าง สูง ฐานล้อ ระยะต่ำสุดจากพื้น) รัศมีวงเลี้ยวเป็นเมตร ถ้ามีหลายรุ่นย่อยใช้รุ่นที่ขายหลัก หาไม่พบให้ใส่ null ห้ามประมาณเอง\n"
-			. "- ถ้ารุ่นในรายการเดิมยังขายอยู่ ให้ใช้ id เดิม ถ้ารายการเดิมผิดให้แก้ ถ้ายกเลิกขายแล้วไม่ต้องส่ง\n"
-			. "- ข้อความ (segmentLabel powerDetail seats doors note remark) เป็นภาษาไทย สั้น กระชับ\n"
-			. "- ค้นให้คุ้ม ไม่ต้องเปิดทุกหน้า หน้าราคารวมของแบรนด์มักมีทุกรุ่นอยู่แล้ว เสร็จแล้วเรียก submit_lineup ครั้งเดียว";
+			. "- ใช้เว็บทางการของแบรนด์ในไทย (.co.th / ตัวแทนจำหน่ายอย่างเป็นทางการ) ก่อน แล้วค่อยเว็บข่าวรถไทยที่น่าเชื่อถือ\n"
+			. "- นับเฉพาะรถใหม่ที่ขายในไทยตอนนี้: รถเก๋ง แฮทช์แบ็ก SUV PPV กระบะ MPV รถตู้ แวกอน สปอร์ต ไม่รวมรถบรรทุก/รถเพื่อการพาณิชย์ขนาดใหญ่ ไม่รวมรุ่นที่ยกเลิกขายแล้วหรือยังไม่เปิดตัว\n"
+			. "- หนึ่งรุ่น = หนึ่งรายการ ไม่แยกรุ่นย่อย แยกรายการเมื่อตัวถังหรือขุมพลังต่างกันชัดเจน (เช่น กระบะตอนเดียว/แค็บ/4 ประตู, รุ่นน้ำมันกับไฮบริด/EV)\n"
+			. "- ถ้ารุ่นในรายการเดิมยังขายอยู่ ให้ใช้ id เดิม ถ้ายกเลิกขายแล้วไม่ต้องส่ง\n"
+			. "- ค้นให้น้อยที่สุด หน้ารวมรุ่นของแบรนด์มักมีทุกรุ่นอยู่แล้ว เสร็จแล้วเรียก submit_lineup ครั้งเดียว";
 	}
 
 	/**
@@ -800,23 +835,22 @@ final class MZ_Car_Compare {
 		$rows  = array();
 		foreach ( $existing as $id => $r ) {
 			$rows[] = array(
-				'id'    => $id,
-				'name'  => $r['name'],
-				'price' => array( $r['priceMin'], $r['priceMax'] ),
-				'LWH'   => array( $r['length'], $r['width'], $r['height'], $r['wheelbase'] ),
+				'id'   => $id,
+				'name' => $r['name'],
+				'url'  => isset( $r['url'] ) ? $r['url'] : '',
 			);
 		}
 		$user  = 'วันนี้ ' . wp_date( 'j F Y' ) . "\nยี่ห้อ: " . $brand_line
 			. "\nรายการเดิมในเว็บของเรา (อาจไม่ครบหรือล้าสมัย):\n" . ( $rows ? wp_json_encode( $rows, JSON_UNESCAPED_UNICODE ) : '(ยังไม่มี)' )
 			. ( $hint ? "\nเหตุที่ตรวจรอบนี้: " . $hint : '' )
-			. ( $url ? "\nหน้าราคาทางการ: " . $url . ' (เปิดด้วย web_fetch ก่อน)' : '' )
-			. "\n\nตรวจรายการรุ่นที่ขายในไทยวันนี้ทั้งหมดของยี่ห้อนี้ แล้วส่งด้วย submit_lineup";
+			. ( $url ? "\nหน้ารวมรุ่น/ราคาทางการ: " . $url . ' (เปิดด้วย web_fetch ก่อน)' : '' )
+			. "\n\nตรวจรายชื่อรุ่นที่ขายในไทยวันนี้ทั้งหมดของยี่ห้อนี้ แล้วส่งด้วย submit_lineup";
 		$body  = array(
 			'model'         => $model,
-			'max_tokens'    => 24000,
+			'max_tokens'    => 12000,
 			'system'        => self::system_prompt(),
 			'messages'      => array( array( 'role' => 'user', 'content' => $user ) ),
-			'output_config' => array( 'effort' => 'medium' ),
+			'output_config' => array( 'effort' => 'low' ),
 			'tools'         => array(
 				array(
 					'type'          => 'web_search_20260318',
@@ -834,6 +868,15 @@ final class MZ_Car_Compare {
 			),
 			'tool_choice'   => array( 'type' => 'auto' ),
 		);
+		return self::tool_loop( $body, $key, 'submit_lineup', 'models' );
+	}
+
+	/**
+	 * ส่งคำขอที่มี web search/fetch + tool ส่งผล แล้ววนจนได้ tool_use ชื่อ $tool (จัดการ pause_turn, เตือน 1 ครั้ง, fallback).
+	 * คืน input ของ tool นั้น หรือ WP_Error.
+	 */
+	private static function tool_loop( $body, $key, $tool, $must ) {
+		$model   = $body['model'];
 		$headers = array(
 			'x-api-key'         => $key,
 			'anthropic-version' => self::API_VER,
@@ -856,7 +899,7 @@ final class MZ_Car_Compare {
 			self::add_spend( isset( $j['model'] ) ? $j['model'] : $model, isset( $j['usage'] ) ? $j['usage'] : array() );
 			$content = isset( $j['content'] ) && is_array( $j['content'] ) ? $j['content'] : array();
 			foreach ( $content as $b ) {
-				if ( isset( $b['type'], $b['name'] ) && 'tool_use' === $b['type'] && 'submit_lineup' === $b['name'] && isset( $b['input']['models'] ) ) {
+				if ( isset( $b['type'], $b['name'] ) && 'tool_use' === $b['type'] && $tool === $b['name'] && isset( $b['input'][ $must ] ) ) {
 					return $b['input'];
 				}
 			}
@@ -878,9 +921,307 @@ final class MZ_Car_Compare {
 				break;
 			}
 			$nudged             = true;
-			$body['messages'][] = array( 'role' => 'user', 'content' => 'ส่งผลด้วย tool submit_lineup ตอนนี้เลย' );
+			$body['messages'][] = array( 'role' => 'user', 'content' => 'ส่งผลด้วย tool ' . $tool . ' ตอนนี้เลย' );
 		}
-		return new WP_Error( 'mzcc', 'AI ไม่ได้ส่งรายการรุ่นกลับมา' );
+		return new WP_Error( 'mzcc', 'AI ไม่ได้ส่งผลกลับมา' );
+	}
+
+	/* ------------------------------------------------------------ สเปกรายรุ่น (ดึงจากเว็บผู้ผลิต เก็บไว้) */
+
+	private static function specs_tool() {
+		$n = function ( $t = 'integer' ) {
+			return array( 'type' => array( $t, 'null' ) );
+		};
+		return array(
+			'name'         => 'submit_specs',
+			'description'  => 'ส่งรายละเอียดและสเปกตัวถังของรุ่นนี้ตามที่ขายในไทย เรียกครั้งเดียวตอนจบ',
+			'strict'       => true,
+			'input_schema' => array(
+				'type'                 => 'object',
+				'additionalProperties' => false,
+				'properties'           => array(
+					'found'           => array( 'type' => 'boolean', 'description' => 'true ถ้าพบ ยาว กว้าง สูง จากแหล่งที่เชื่อถือได้' ),
+					'segmentLabel'    => array( 'type' => 'string', 'description' => 'กลุ่มรถภาษาไทยสั้น ๆ เช่น "Eco Car", "B-SUV", "กระบะ 4 ประตู", "Luxury EV MPV"' ),
+					'powerType'       => array( 'type' => 'string', 'enum' => array_keys( self::powers() ) ),
+					'powerDetail'     => array( 'type' => 'string', 'description' => 'เครื่องยนต์/มอเตอร์ หลัก เช่น "เบนซิน 1.2L CVT" หรือ "EV 60 kWh (480 กม. NEDC)" หรือ ""' ),
+					'priceMin'        => $n(),
+					'priceMax'        => $n(),
+					'note'            => array( 'type' => 'string', 'description' => 'จุดเด่นภาษาไทย 1 ประโยค ไม่เกิน 100 ตัวอักษร หรือ ""' ),
+					'length'          => $n(),
+					'width'           => $n(),
+					'height'          => $n(),
+					'wheelbase'       => $n(),
+					'groundClearance' => $n(),
+					'turningRadius'   => $n( 'number' ),
+					'seats'           => array( 'type' => 'string', 'description' => 'เช่น "5 ที่นั่ง" หรือ ""' ),
+					'doors'           => array( 'type' => 'string', 'description' => 'เช่น "4 ประตู", "สไลด์ไฟฟ้า 2 ฝั่ง" หรือ ""' ),
+					'sources'         => array( 'type' => 'array', 'items' => array( 'type' => 'string' ), 'description' => 'URL หน้าที่มีตัวเลขเหล่านี้ 1-3 ลิงก์ เว็บทางการก่อน' ),
+				),
+				'required'             => array( 'found', 'segmentLabel', 'powerType', 'powerDetail', 'priceMin', 'priceMax', 'note', 'length', 'width', 'height', 'wheelbase', 'groundClearance', 'turningRadius', 'seats', 'doors', 'sources' ),
+			),
+		);
+	}
+
+	/** ให้ Claude อ่านเว็บผู้ผลิต (หรือแหล่งข่าวรถไทยถ้าเว็บทางการไม่มีตัวเลข) แล้วคืนสเปกของรุ่นนี้. */
+	public static function ask_specs( $r ) {
+		$key = self::api_key();
+		if ( ! $key ) {
+			return new WP_Error( 'mzcc', 'ยังไม่มี API key ของ Claude' );
+		}
+		$s     = self::settings();
+		$model = isset( self::models_ai()[ $s['ai_model'] ] ) ? $s['ai_model'] : 'claude-haiku-5-5';
+		$block = self::blocked_domains() ? array( 'blocked_domains' => self::blocked_domains() ) : array();
+		$user  = 'รุ่น: ' . $r['name'] . ' (ยี่ห้อ ' . $r['brand'] . ', ' . ( isset( self::bodies()[ $r['body'] ] ) ? self::bodies()[ $r['body'] ] : $r['body'] ) . ")\n"
+			. ( ! empty( $r['url'] ) ? 'หน้ารุ่นบนเว็บทางการ: ' . $r['url'] . " (เปิดด้วย web_fetch ก่อน หน้าสเปก/โบรชัวร์มักลิงก์จากหน้านี้)\n" : '' )
+			. "หาราคา ขุมพลัง และสเปกตัวถังตามรุ่นที่ขายในไทย แล้วส่งด้วย submit_specs";
+		$body  = array(
+			'model'         => $model,
+			'max_tokens'    => 8000,
+			'system'        => "หารายละเอียดรถรุ่นที่กำหนดตามที่ขายในประเทศไทย จากเว็บทางการของแบรนด์ในไทยก่อน (หน้ารุ่น หน้าราคา หน้าสเปก โบรชัวร์) ถ้าไม่มีตัวเลขจึงใช้เว็บข่าวรถไทยที่น่าเชื่อถือ\n"
+				. "- ราคา priceMin-priceMax เป็นบาท ราคาขายปลีกแนะนำของรุ่นย่อยถูกสุด-แพงสุด ไม่รวมส่วนลด\n"
+				. "- มิติเป็นมิลลิเมตร (ยาว กว้าง สูง ฐานล้อ ระยะต่ำสุดจากพื้น) รัศมีวงเลี้ยวเป็นเมตร ถ้ารุ่นย่อยต่างกันใช้รุ่นที่ขายหลัก\n"
+				. "- หาไม่พบให้ใส่ null ห้ามประมาณหรือเดา ถ้าไม่พบ ยาว กว้าง สูง ให้ found=false\n"
+				. "- ใส่ URL ที่มีตัวเลขจริงใน sources ใช้ไม่เกินที่จำเป็น เสร็จแล้วเรียก submit_specs ครั้งเดียว",
+			'messages'      => array( array( 'role' => 'user', 'content' => $user ) ),
+			'output_config' => array( 'effort' => 'low' ),
+			'tools'         => array(
+				array(
+					'type'               => 'web_fetch_20260318',
+					'name'               => 'web_fetch',
+					'max_uses'           => 3,
+					'max_content_tokens' => 25000,
+				) + $block,
+				array(
+					'type'          => 'web_search_20260318',
+					'name'          => 'web_search',
+					'max_uses'      => 2,
+					'user_location' => array( 'type' => 'approximate', 'country' => 'TH', 'timezone' => 'Asia/Bangkok' ),
+				) + $block,
+				self::specs_tool(),
+			),
+			'tool_choice'   => array( 'type' => 'auto' ),
+		);
+		return self::tool_loop( $body, $key, 'submit_specs', 'found' );
+	}
+
+	/** รุ่นที่ยังไม่มีรายละเอียดและควรลองดึง (ไม่เคยลอง หรือลองไม่สำเร็จเกิน 7 วันแล้ว). */
+	public static function spec_due( $r ) {
+		if ( ! empty( $r['spec'] ) || ! empty( $r['hidden'] ) ) {
+			return false;
+		}
+		$tried = isset( $r['spec_tried'] ) ? (int) $r['spec_tried'] : 0;
+		return time() - $tried >= 7 * DAY_IN_SECONDS;
+	}
+
+	/** มีรายละเอียดแล้วแต่เก่ากว่า detail_days วัน: ดึงใหม่เมื่อมีคนเลือกรุ่นนี้ (ระหว่างนั้นแสดงค่าเดิม). */
+	public static function spec_stale( $r ) {
+		if ( empty( $r['spec'] ) || ! empty( $r['hidden'] ) || ! empty( $r['locked'] ) ) {
+			return false;
+		}
+		$days    = max( 7, (int) self::settings()['detail_days'] );
+		$checked = ! empty( $r['spec_checked'] ) ? strtotime( $r['spec_checked'] ) : 0;
+		$tried   = isset( $r['spec_tried'] ) ? (int) $r['spec_tried'] : 0;
+		return time() - max( (int) $checked, $tried ) >= $days * DAY_IN_SECONDS;
+	}
+
+	public static function spec_queue() {
+		$q = get_option( self::SPECQ, array() );
+		return is_array( $q ) ? array_values( $q ) : array();
+	}
+
+	/** ใส่รุ่นในคิวดึงสเปก ($front = ผู้ชมรออยู่ ทำก่อน). */
+	public static function queue_spec( $id, $front = false ) {
+		$q = array_values( array_diff( self::spec_queue(), array( $id ) ) );
+		if ( $front ) {
+			array_unshift( $q, $id );
+		} else {
+			$q[] = $id;
+		}
+		update_option( self::SPECQ, array_slice( $q, 0, 500 ), false );
+		if ( ! wp_next_scheduled( self::SPEC_STEP ) ) {
+			wp_schedule_single_event( time(), self::SPEC_STEP );
+		}
+		if ( function_exists( 'spawn_cron' ) ) {
+			spawn_cron();
+		}
+	}
+
+	/** จำนวนครั้งที่ดึงสเปกวันนี้ (รวมทุกทาง). */
+	public static function spec_today( $add = 0 ) {
+		$d = get_option( self::SPECDAY, array() );
+		$t = wp_date( 'Y-m-d' );
+		$n = is_array( $d ) && isset( $d['d'] ) && $d['d'] === $t ? (int) $d['n'] : 0;
+		if ( $add ) {
+			$n += $add;
+			update_option( self::SPECDAY, array( 'd' => $t, 'n' => $n ), false );
+		}
+		return $n;
+	}
+
+	/** wp-cron: ดึงสเปกทีละรุ่นจากคิว. */
+	public static function cron_spec_step() {
+		if ( get_transient( self::SPEC_LOCK ) || 'off' === self::mode() ) {
+			return;
+		}
+		$q = self::spec_queue();
+		if ( ! $q ) {
+			return;
+		}
+		if ( self::over_budget() || self::spec_today() >= (int) self::settings()['spec_daily_max'] ) {
+			update_option( self::SPECQ, array(), false );
+			self::log( 'หยุดคิวสเปก: ' . ( self::over_budget() ? 'ถึงเพดานงบเดือนนี้' : 'ครบจำนวนต่อวัน' ) );
+			return;
+		}
+		set_transient( self::SPEC_LOCK, 1, 5 * MINUTE_IN_SECONDS );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		}
+		ignore_user_abort( true );
+		$id = array_shift( $q );
+		update_option( self::SPECQ, $q, false );
+		self::fetch_specs( $id );
+		delete_transient( self::SPEC_LOCK );
+		if ( self::spec_queue() ) {
+			wp_schedule_single_event( time() + 2, self::SPEC_STEP );
+			if ( function_exists( 'spawn_cron' ) ) {
+				spawn_cron();
+			}
+		}
+	}
+
+	/** ค่าราคา/ขุมพลัง/กลุ่มรถ ที่ใช้ได้จากผลของ AI (ค่าว่างไม่ทับของเดิม). */
+	public static function clean_info( $res, $r ) {
+		if ( ! is_array( $res ) ) {
+			return array();
+		}
+		$m = self::clean_model( array_merge( $res, array( 'name' => $r['name'], 'body' => $r['body'] ) ), $r['brand'] );
+		$out = array();
+		foreach ( self::INFO_KEYS as $k ) {
+			if ( $m && null !== $m[ $k ] && '' !== $m[ $k ] ) {
+				$out[ $k ] = $m[ $k ];
+			}
+		}
+		return $out;
+	}
+
+	/** ดึงรายละเอียด (ราคา ขุมพลัง สเปกตัวถัง) ของรุ่นหนึ่งแล้วบันทึก คืน true/false/WP_Error. */
+	public static function fetch_specs( $id ) {
+		$all = self::models();
+		if ( ! isset( $all[ $id ] ) ) {
+			return false;
+		}
+		self::spec_today( 1 );
+		$all[ $id ]['spec_tried'] = time();
+		self::save_models( $all );
+		$res = self::ask_specs( $all[ $id ] );
+		$all = self::models();
+		if ( ! isset( $all[ $id ] ) ) {
+			return false;
+		}
+		$info = is_wp_error( $res ) ? array() : self::clean_info( $res, $all[ $id ] );
+		foreach ( $info as $k => $v ) {
+			$all[ $id ][ $k ] = $v;
+		}
+		if ( $info ) {
+			$all[ $id ]['info_checked'] = wp_date( 'Y-m-d' );
+		}
+		$c = is_wp_error( $res ) || empty( $res['found'] ) ? null : self::clean_specs( $res );
+		if ( ! $c ) {
+			$all[ $id ]['spec_fail'] = ( isset( $all[ $id ]['spec_fail'] ) ? (int) $all[ $id ]['spec_fail'] : 0 ) + 1;
+			self::save_models( $all );
+			self::log( 'หาสเปกไม่พบ: ' . $all[ $id ]['name'] . ( is_wp_error( $res ) ? ' (' . $res->get_error_message() . ')' : '' ), $all[ $id ]['brand'] );
+			return is_wp_error( $res ) ? $res : false;
+		}
+		foreach ( $c as $k => $v ) {
+			if ( ( 'seats' === $k || 'doors' === $k ) && '' === $v && ! empty( $all[ $id ][ $k ] ) ) {
+				continue;
+			}
+			$all[ $id ][ $k ] = $v;
+		}
+		$all[ $id ]['spec']         = true;
+		$all[ $id ]['spec_checked'] = wp_date( 'Y-m-d' );
+		$all[ $id ]['spec_sources'] = self::clean_urls( isset( $res['sources'] ) ? $res['sources'] : array(), 3 );
+		unset( $all[ $id ]['spec_fail'] );
+		self::save_models( $all );
+		self::log( 'ได้สเปก: ' . $all[ $id ]['name'] . ' (' . $c['length'] . ' × ' . $c['width'] . ' × ' . $c['height'] . ')', $all[ $id ]['brand'] );
+		$pid = self::page_id();
+		if ( $pid ) {
+			do_action( 'litespeed_purge_post', $pid ); // ล้างแคชเฉพาะหน้าเปรียบเทียบ.
+		}
+		return true;
+	}
+
+	/** ข้อมูลรุ่นที่ส่งให้หน้าเว็บ (เฉพาะค่าที่ต้องแสดง). */
+	public static function front_model( $id, $r ) {
+		$row = array( 'id' => $id );
+		foreach ( array( 'name', 'short', 'brand', 'body', 'segmentLabel', 'powerType', 'powerDetail', 'length', 'width', 'height', 'wheelbase', 'groundClearance', 'turningRadius', 'seats', 'doors', 'priceMin', 'priceMax', 'note', 'checked', 'spec_checked' ) as $k ) {
+			$row[ $k ] = isset( $r[ $k ] ) ? $r[ $k ] : null;
+		}
+		$row['spec']    = ! empty( $r['spec'] );
+		$row['info']    = $row['spec'] || ! empty( $r['info_checked'] ) || ! empty( $r['priceMin'] ) || ! empty( $r['powerType'] );
+		$row['sources'] = array_values( array_unique( array_merge( isset( $r['spec_sources'] ) ? (array) $r['spec_sources'] : array(), isset( $r['sources'] ) ? (array) $r['sources'] : array() ) ) );
+		$row['failed']  = ! $row['spec'] && ! empty( $r['spec_fail'] ) && ! self::spec_due( $r );
+		return $row;
+	}
+
+	/** ip ของผู้ชม (hash ไม่เก็บ ip จริง). */
+	private static function visitor_key() {
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		return 'mzcc_ip_' . substr( md5( $ip . wp_salt( 'nonce' ) ), 0, 16 );
+	}
+
+	/**
+	 * AJAX (ผู้ชมทั่วไป): op=get ดูสถานะ/สเปกของรุ่น, op=req ขอให้ดึงสเปก.
+	 * กันยิง: รุ่นต้องอยู่ในรายการ, ไม่ซ้ำคิว, จำกัดต่อ IP ต่อชั่วโมง, จำกัดรวมต่อวัน, เพดานงบ.
+	 */
+	public static function ajax_spec() {
+		nocache_headers();
+		$id  = isset( $_REQUEST['id'] ) ? sanitize_title( wp_unslash( $_REQUEST['id'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$op  = isset( $_REQUEST['op'] ) ? sanitize_key( wp_unslash( $_REQUEST['op'] ) ) : 'get'; // phpcs:ignore WordPress.Security.NonceVerification
+		$all = self::models();
+		if ( 'off' === self::mode() || ! isset( $all[ $id ] ) || ! empty( $all[ $id ]['hidden'] ) ) {
+			wp_send_json( array( 'status' => 'none' ) );
+		}
+		$r = $all[ $id ];
+		$q = self::spec_queue();
+		if ( ! empty( $r['spec'] ) ) {
+			// ข้อมูลเก่า: แสดงค่าเดิมทันที แล้วดึงใหม่เบื้องหลังเฉพาะตอนมีคนเลือกรุ่นนี้.
+			if ( 'req' === $op && self::spec_stale( $r ) && ! in_array( $id, $q, true ) && self::spec_allowed( count( $q ) ) ) {
+				self::queue_spec( $id, false );
+			}
+			wp_send_json( array( 'status' => 'ready', 'model' => self::front_model( $id, $r ) ) );
+		}
+		$pos = array_search( $id, $q, true );
+		if ( false !== $pos ) {
+			wp_send_json( array( 'status' => 'queued', 'pos' => (int) $pos ) );
+		}
+		if ( ! self::spec_due( $r ) ) {
+			wp_send_json( array( 'status' => 'failed' ) );
+		}
+		if ( 'req' !== $op ) {
+			wp_send_json( array( 'status' => 'missing' ) );
+		}
+		$why = self::spec_allowed( count( $q ) );
+		if ( true !== $why ) {
+			wp_send_json( array( 'status' => 'limited', 'why' => $why ) );
+		}
+		self::queue_spec( $id, true );
+		wp_send_json( array( 'status' => 'queued', 'pos' => 0 ) );
+	}
+
+	/** ผู้ชมคนนี้ขอดึงได้อีกไหม: true หรือเหตุผล 'day'/'ip' (นับโควตา IP เมื่อผ่าน). */
+	private static function spec_allowed( $queued ) {
+		$s = self::settings();
+		if ( self::over_budget() || self::spec_today() + $queued >= (int) $s['spec_daily_max'] ) {
+			return 'day';
+		}
+		$vk = self::visitor_key();
+		$n  = (int) get_transient( $vk );
+		if ( $n >= (int) $s['spec_per_ip'] ) {
+			return 'ip';
+		}
+		set_transient( $vk, $n + 1, HOUR_IN_SECONDS );
+		return true;
 	}
 
 	private static function post( $body, $headers ) {
@@ -938,14 +1279,6 @@ final class MZ_Car_Compare {
 		return $summary;
 	}
 
-	/** ความต่างเป็นสัดส่วน (0.1 = 10%). */
-	private static function rel( $a, $b ) {
-		if ( ! $a || ! $b ) {
-			return 0;
-		}
-		return abs( $a - $b ) / max( 1, $a );
-	}
-
 	/**
 	 * รวมผลจาก AI กับข้อมูลเดิมของยี่ห้อ แยกเป็น "ขึ้นเว็บเลย" กับ "รอตรวจ".
 	 * ทดสอบได้โดยไม่ต้องเรียก API (ส่ง $res เอง).
@@ -998,26 +1331,17 @@ final class MZ_Car_Compare {
 					continue;
 				}
 				$why = array();
-				foreach ( array( 'priceMin', 'priceMax' ) as $k ) {
-					if ( self::rel( $old[ $k ], $c[ $k ] ) > 0.25 ) {
-						$why[] = 'ราคาเปลี่ยนเกิน 25%';
-						break;
+				// รอบรายวันแก้เฉพาะชื่อรุ่น/ตัวถัง/ลิงก์ รายละเอียดที่ผู้ชมเคยเปิดดึงไว้แล้วคงเดิม.
+				$upd = $old;
+				foreach ( self::LINEUP_KEYS as $k ) {
+					if ( 'url' !== $k || '' !== $c[ $k ] ) {
+						$upd[ $k ] = $c[ $k ];
 					}
 				}
-				foreach ( array( 'length', 'width', 'height', 'wheelbase' ) as $k ) {
-					if ( self::rel( $old[ $k ], $c[ $k ] ) > 0.03 ) {
-						$why[] = 'มิติตัวถังเปลี่ยนเกิน 3%';
-						break;
-					}
-				}
-				foreach ( array( 'groundClearance', 'turningRadius', 'wheelbase', 'priceMin', 'priceMax' ) as $k ) {
-					if ( null === $c[ $k ] && null !== $old[ $k ] ) {
-						$c[ $k ] = $old[ $k ]; // AI หาไม่เจอรอบนี้ ใช้ค่าเดิม.
-					}
-				}
-				if ( ! $c['sources'] && ! empty( $old['sources'] ) ) {
-					$c['sources'] = $old['sources'];
-				}
+				$upd['sources'] = $c['sources'] ? $c['sources'] : ( isset( $old['sources'] ) ? $old['sources'] : array() );
+				$upd['checked'] = $c['checked'];
+				$upd['missing'] = 0;
+				$c              = $upd;
 				if ( ! self::changed( $old, $c ) ) {
 					$old['checked'] = $c['checked'];
 					$old['missing'] = 0;
@@ -1091,7 +1415,7 @@ final class MZ_Car_Compare {
 		$count = count( array_filter( $apply ) );
 		$text  = sprintf( 'พบ %d รุ่น · เพิ่ม %d · แก้ %d · นำออก %d · รอตรวจ %d', count( $seen ), $added, $updated, $removed, count( $pending ) );
 		if ( $skipped ) {
-			$text .= ' · ข้ามเพราะไม่มีมิติ ' . $skipped;
+			$text .= ' · ข้ามเพราะไม่มีชื่อ ' . $skipped;
 		}
 		if ( ! empty( $res['remark'] ) ) {
 			$text .= ' — ' . mb_substr( sanitize_text_field( $res['remark'] ), 0, 200 );
@@ -1101,7 +1425,7 @@ final class MZ_Car_Compare {
 
 	/** ค่าที่แสดงบนหน้าเว็บต่างกันไหม (ไม่นับ checked/missing). */
 	private static function changed( $a, $b ) {
-		foreach ( array( 'name', 'short', 'body', 'segmentLabel', 'powerType', 'powerDetail', 'length', 'width', 'height', 'wheelbase', 'groundClearance', 'turningRadius', 'seats', 'doors', 'priceMin', 'priceMax', 'note' ) as $k ) {
+		foreach ( array_merge( self::LINEUP_KEYS, self::INFO_KEYS, self::SPEC_KEYS ) as $k ) {
 			$x = isset( $a[ $k ] ) ? $a[ $k ] : null;
 			$y = isset( $b[ $k ] ) ? $b[ $k ] : null;
 			if ( (string) $x !== (string) $y ) {
@@ -1133,12 +1457,13 @@ final class MZ_Car_Compare {
 				foreach ( $p['items'] as $it ) {
 					if ( 'remove' === $it['type'] ) {
 						unset( $all[ $it['id'] ] );
-					} else {
-						$rec          = $it['after'];
-						$rec['id']    = $it['id'];
-						if ( isset( $all[ $it['id'] ] ) ) {
-							$rec['hidden'] = ! empty( $all[ $it['id'] ]['hidden'] );
+					} elseif ( 'update' === $it['type'] && isset( $all[ $it['id'] ] ) ) {
+						foreach ( array_merge( self::LINEUP_KEYS, array( 'sources' ) ) as $f ) {
+							$all[ $it['id'] ][ $f ] = isset( $it['after'][ $f ] ) ? $it['after'][ $f ] : null; // รายละเอียดที่ดึงมาระหว่างรอตรวจไม่ถูกทับ.
 						}
+					} else {
+						$rec              = $it['after'];
+						$rec['id']        = $it['id'];
 						$all[ $it['id'] ] = $rec;
 					}
 					++$n;
@@ -1255,14 +1580,9 @@ final class MZ_Car_Compare {
 
 	/** ข้อมูลที่ส่งให้หน้าเว็บ (เฉพาะค่าที่ต้องแสดง). */
 	public static function front_payload() {
-		$keys = array( 'name', 'short', 'brand', 'body', 'segmentLabel', 'powerType', 'powerDetail', 'length', 'width', 'height', 'wheelbase', 'groundClearance', 'turningRadius', 'seats', 'doors', 'priceMin', 'priceMax', 'note', 'sources', 'checked' );
-		$out  = array();
+		$out = array();
 		foreach ( self::active_models() as $id => $r ) {
-			$row = array( 'id' => $id );
-			foreach ( $keys as $k ) {
-				$row[ $k ] = isset( $r[ $k ] ) ? $r[ $k ] : null;
-			}
-			$out[] = $row;
+			$out[] = self::front_model( $id, $r );
 		}
 		usort(
 			$out,
@@ -1279,6 +1599,8 @@ final class MZ_Car_Compare {
 			'powers'   => self::powers(),
 			'updated'  => $updated ? wp_date( 'j M Y', $updated ) : '',
 			'defaults' => $ids,
+			'ajax'     => admin_url( 'admin-ajax.php' ),
+			'refresh'  => max( 7, (int) self::settings()['detail_days'] ),
 		);
 	}
 
@@ -1340,6 +1662,9 @@ final class MZ_Car_Compare {
 		$s['run_hour']    = max( 0, min( 23, (int) ( isset( $p['run_hour'] ) ? $p['run_hour'] : 3 ) ) );
 		$s['budget_usd']  = max( 0, min( 5000, (float) ( isset( $p['budget_usd'] ) ? $p['budget_usd'] : 0 ) ) );
 		$s['max_search']  = max( 1, min( 15, (int) ( isset( $p['max_search'] ) ? $p['max_search'] : 6 ) ) );
+		$s['spec_daily_max'] = max( 0, min( 1000, (int) ( isset( $p['spec_daily_max'] ) ? $p['spec_daily_max'] : 80 ) ) );
+		$s['spec_per_ip']    = max( 1, min( 100, (int) ( isset( $p['spec_per_ip'] ) ? $p['spec_per_ip'] : 6 ) ) );
+		$s['detail_days']    = max( 7, min( 365, (int) ( isset( $p['detail_days'] ) ? $p['detail_days'] : 30 ) ) );
 		$lines            = array();
 		foreach ( preg_split( '/\r\n|\r|\n/', isset( $p['brands'] ) ? (string) $p['brands'] : '' ) as $l ) {
 			$l = trim( wp_strip_all_tags( $l ) );
@@ -1398,6 +1723,11 @@ final class MZ_Car_Compare {
 			$all[ $id ]['locked'] = 'lock' === $do;
 		} elseif ( 'delete' === $do ) {
 			unset( $all[ $id ] );
+		} elseif ( 'spec' === $do ) {
+			unset( $all[ $id ]['spec_tried'], $all[ $id ]['spec_fail'] );
+			self::save_models( $all );
+			self::queue_spec( $id, true );
+			self::back( 'specq', 'models' );
 		} else {
 			self::back( 'bad', 'models' );
 		}
@@ -1426,6 +1756,10 @@ final class MZ_Car_Compare {
 			$c['checked'] = wp_date( 'Y-m-d' );
 			$c['hidden']  = ! empty( $r['hidden'] );
 			$c['locked']  = ! empty( $r['locked'] );
+			if ( $c['spec'] ) {
+				$c['spec_checked'] = $c['checked'];
+				$c['spec_sources'] = self::clean_urls( isset( $r['spec_sources'] ) ? $r['spec_sources'] : array() );
+			}
 			$all[ $id ]   = $c;
 			++$n;
 		}
@@ -1444,6 +1778,7 @@ final class MZ_Car_Compare {
 			'approved' => 'อนุมัติแล้ว ขึ้นหน้าเว็บแล้ว',
 			'rejected' => 'ปฏิเสธแล้ว (ไม่เปลี่ยนข้อมูล)',
 			'model'    => 'บันทึกแล้ว',
+			'specq'    => 'ใส่ในคิวดึงสเปกแล้ว (ประมาณ 1 นาที) รีเฟรชเพื่อดูผล',
 			'off'      => 'ระบบปิดอยู่ เปิดก่อนแล้วค่อยกดอัปเดต',
 			'bad'      => 'ทำรายการไม่ได้',
 			'badjson'  => 'JSON ไม่ถูกต้อง',
@@ -1506,10 +1841,12 @@ final class MZ_Car_Compare {
 		echo '<div class="card"><div class="mzcc-kpi">';
 		echo '<div><b>' . esc_html( number_format_i18n( count( self::active_models() ) ) ) . '</b>รุ่นบนหน้าเว็บ</div>';
 		echo '<div><b>' . esc_html( count( self::brand_list() ) ) . '</b>ยี่ห้อที่ติดตาม</div>';
+		$withspec = count( array_filter( self::active_models(), function ( $r ) { return ! empty( $r['spec'] ); } ) );
+		echo '<div><b>' . esc_html( number_format_i18n( $withspec ) ) . '</b>รุ่นที่มีสเปกแล้ว<br><small>วันนี้ดึง ' . esc_html( self::spec_today() ) . '/' . esc_html( $s['spec_daily_max'] ) . ' · รอในคิว ' . esc_html( count( self::spec_queue() ) ) . '</small></div>';
 		echo '<div><b>' . esc_html( self::pending_count() ) . '</b>รายการรอตรวจ</div>';
 		echo '<div><b>$' . esc_html( number_format( $sp['usd'], 2 ) ) . '</b>ค่าใช้จ่ายเดือนนี้ (ประมาณ) ' . ( (float) $s['budget_usd'] > 0 ? 'จากเพดาน $' . esc_html( $s['budget_usd'] ) : 'ไม่จำกัด' ) . '<br><small>' . esc_html( $sp['calls'] ) . ' ครั้ง · ค้นเว็บ ' . esc_html( $sp['searches'] ) . ' ครั้ง</small></div>';
 		echo '</div>';
-		echo '<p>โหมด: <strong>' . esc_html( self::modes()[ self::mode() ][0] ) . '</strong> · โมเดล: ' . esc_html( $s['ai_model'] ) . ' · ตรวจด้วย AI เฉพาะยี่ห้อที่มีข่าว/หน้าราคาเปลี่ยน วันละไม่เกิน ' . esc_html( $s['max_per_day'] ) . ' ยี่ห้อ · ตรวจเต็มทุก ' . esc_html( $s['full_days'] ) . ' วัน';
+		echo '<p>โหมด: <strong>' . esc_html( self::modes()[ self::mode() ][0] ) . '</strong> · โมเดล: ' . esc_html( $s['ai_model'] ) . ' · ตรวจรายชื่อรุ่นด้วย AI เฉพาะยี่ห้อที่มีข่าว/หน้ารวมรุ่นเปลี่ยน วันละไม่เกิน ' . esc_html( $s['max_per_day'] ) . ' ยี่ห้อ · ตรวจเต็มทุก ' . esc_html( $s['full_days'] ) . ' วัน';
 		echo '<br>รอบถัดไป: ' . ( $next ? esc_html( wp_date( 'j M Y H:i', $next ) ) : '-' ) . ' · เสร็จล่าสุด: ' . ( $st['last_done'] ? esc_html( wp_date( 'j M Y H:i', $st['last_done'] ) ) : 'ยังไม่เคย' );
 		if ( $st['running'] ) {
 			echo '<br><strong>กำลังอัปเดต: เหลือ ' . esc_html( count( $st['queue'] ) ) . ' ยี่ห้อ</strong>';
@@ -1609,14 +1946,14 @@ final class MZ_Car_Compare {
 			}
 		);
 		echo '<p><input type="search" id="mzcc-q" placeholder="ค้นหารุ่น / ยี่ห้อ" class="regular-text"> <span class="description">ซ่อน = ไม่แสดงบนเว็บ · ล็อก = AI ไม่แก้ค่าของรุ่นนี้ (แก้เองผ่านนำเข้า JSON)</span></p>';
-		echo '<table class="widefat striped" id="mzcc-models"><thead><tr><th>ยี่ห้อ</th><th>รุ่น</th><th>ประเภท</th><th>ขุมพลัง</th><th>ราคา (บาท)</th><th>ย × ก × ส (มม.)</th><th>ตรวจล่าสุด</th><th>จัดการ</th></tr></thead><tbody>';
+		echo '<table class="widefat striped" id="mzcc-models"><thead><tr><th>ยี่ห้อ</th><th>รุ่น</th><th>ประเภท</th><th>ขุมพลัง</th><th>ราคา (บาท)</th><th>ย × ก × ส (มม.)</th><th>ตรวจรายชื่อ / สเปก</th><th>จัดการ</th></tr></thead><tbody>';
 		foreach ( $all as $id => $r ) {
 			echo '<tr data-q="' . esc_attr( strtolower( $r['brand'] . ' ' . $r['name'] . ' ' . $id ) ) . '"' . ( ! empty( $r['hidden'] ) ? ' style="opacity:.55"' : '' ) . '>';
 			echo '<td>' . esc_html( $r['brand'] ) . '</td><td><strong>' . esc_html( $r['name'] ) . '</strong>' . ( ! empty( $r['locked'] ) ? ' 🔒' : '' ) . ( ! empty( $r['missing'] ) ? ' <span title="ไม่พบในรอบล่าสุด">⚠ ' . (int) $r['missing'] . '</span>' : '' ) . '<br><code>' . esc_html( $id ) . '</code></td>';
 			echo '<td>' . esc_html( isset( self::bodies()[ $r['body'] ] ) ? self::bodies()[ $r['body'] ] : $r['body'] ) . '</td><td>' . esc_html( $r['powerType'] ) . '</td>';
-			echo '<td>' . esc_html( self::price_txt( $r ) ) . '</td><td>' . esc_html( $r['length'] . ' × ' . $r['width'] . ' × ' . $r['height'] ) . '</td><td>' . esc_html( isset( $r['checked'] ) ? $r['checked'] : '' ) . '</td><td>';
-			foreach ( array( empty( $r['hidden'] ) ? 'hide' : 'show', empty( $r['locked'] ) ? 'lock' : 'unlock', 'delete' ) as $do ) {
-				$lab = array( 'hide' => 'ซ่อน', 'show' => 'แสดง', 'lock' => 'ล็อก', 'unlock' => 'ปลดล็อก', 'delete' => 'ลบ' );
+			echo '<td>' . esc_html( self::price_txt( $r ) ) . '</td><td>' . ( ! empty( $r['spec'] ) ? esc_html( $r['length'] . ' × ' . $r['width'] . ' × ' . $r['height'] ) : '<em>' . ( ! empty( $r['spec_fail'] ) ? 'หาไม่พบ ' . (int) $r['spec_fail'] . ' ครั้ง' : 'ยังไม่มี (ดึงเมื่อมีคนค้นหา)' ) . '</em>' ) . '</td><td>' . esc_html( ( isset( $r['checked'] ) ? $r['checked'] : '' ) . ' / ' . ( ! empty( $r['spec_checked'] ) ? $r['spec_checked'] : '-' ) ) . '</td><td>';
+			foreach ( array( 'spec', empty( $r['hidden'] ) ? 'hide' : 'show', empty( $r['locked'] ) ? 'lock' : 'unlock', 'delete' ) as $do ) {
+				$lab = array( 'spec' => empty( $r['spec'] ) ? 'ดึงสเปก' : 'ดึงสเปกใหม่', 'hide' => 'ซ่อน', 'show' => 'แสดง', 'lock' => 'ล็อก', 'unlock' => 'ปลดล็อก', 'delete' => 'ลบ' );
 				self::form_open( 'model' );
 				echo '<input type="hidden" name="id" value="' . esc_attr( $id ) . '"><button class="button button-small" name="do" value="' . esc_attr( $do ) . '"' . ( 'delete' === $do ? ' onclick="return confirm(\'ลบรุ่นนี้? (รอบอัปเดตถัดไปอาจเพิ่มกลับมาถ้ายังขายอยู่)\')"' : '' ) . '>' . esc_html( $lab[ $do ] ) . '</button></form>';
 			}
@@ -1638,14 +1975,15 @@ final class MZ_Car_Compare {
 			echo '<option value="' . esc_attr( $k ) . '" ' . selected( $s['ai_model'], $k, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select><p class="description">ใช้ API key เดียวกับ AI เขียนบทความ ค่าใช้จ่ายเป็นค่าประมาณ ดูยอดจริงได้ที่ platform.claude.com</p></td></tr>';
-		echo '<tr><th>ตรวจรายวัน</th><td><label><input type="checkbox" name="news_scan" value="1" ' . checked( ! empty( $s['news_scan'] ), true, false ) . '> ให้ Claude Haiku อ่านหัวข่าว RSS วันละครั้ง หายี่ห้อที่มีรุ่นใหม่/ปรับราคา/เลิกขาย (ไม่ถึง 1 บาทต่อวัน)</label>';
-		echo '<p class="description">ยี่ห้อที่ใส่ลิงก์หน้าราคาไว้ (ด้านล่าง) ระบบเทียบตัวเลขราคาในหน้านั้นทุกวันโดยไม่ใช้ AI เปลี่ยนเมื่อไรจึงให้ AI ตรวจ</p></td></tr>';
+		echo '<tr><th>ตรวจรายวัน</th><td><label><input type="checkbox" name="news_scan" value="1" ' . checked( ! empty( $s['news_scan'] ), true, false ) . '> ให้ Claude Haiku อ่านหัวข่าว RSS วันละครั้ง หายี่ห้อที่มีรุ่นใหม่/เลิกขาย (ไม่ถึง 1 บาทต่อวัน)</label>';
+		echo '<p class="description">ยี่ห้อที่ใส่ลิงก์หน้ารวมรุ่น/ราคาไว้ (ด้านล่าง) ระบบเทียบหน้านั้นทุกวันโดยไม่ใช้ AI เปลี่ยนเมื่อไรจึงให้ AI ตรวจรายชื่อรุ่น</p></td></tr>';
 		echo '<tr><th>ตรวจเต็มทุกยี่ห้อทุก</th><td><input type="number" min="1" max="180" name="full_days" value="' . esc_attr( $s['full_days'] ) . '" class="small-text"> วัน <span class="description">(กันตกหล่น แม้ไม่มีข่าว)</span></td></tr>';
 		echo '<tr><th>ตรวจด้วย AI สูงสุด</th><td><input type="number" min="1" max="100" name="max_per_day" value="' . esc_attr( $s['max_per_day'] ) . '" class="small-text"> ยี่ห้อต่อวัน <span class="description">(ไม่นับที่กดเอง)</span></td></tr>';
 		echo '<tr><th>เริ่มงานรายวันเวลา</th><td><input type="number" min="0" max="23" name="run_hour" value="' . esc_attr( $s['run_hour'] ) . '" class="small-text"> :00 น.</td></tr>';
 		echo '<tr><th>เพดานค่าใช้จ่ายต่อเดือน</th><td>$ <input type="number" min="0" step="1" name="budget_usd" value="' . esc_attr( $s['budget_usd'] ) . '" class="small-text"> <span class="description">ถึงแล้วหยุดอัปเดตจนต้นเดือนหน้า (0 = ไม่จำกัด)</span></td></tr>';
+		echo '<tr><th>ดึงสเปกเมื่อมีคนค้นหา</th><td>รวมไม่เกิน <input type="number" min="0" max="1000" name="spec_daily_max" value="' . esc_attr( $s['spec_daily_max'] ) . '" class="small-text"> รุ่นต่อวัน · ผู้ชม 1 คนขอได้ <input type="number" min="1" max="100" name="spec_per_ip" value="' . esc_attr( $s['spec_per_ip'] ) . '" class="small-text"> รุ่นต่อชั่วโมง · ข้อมูลเก่ากว่า <input type="number" min="7" max="365" name="detail_days" value="' . esc_attr( $s['detail_days'] ) . '" class="small-text"> วัน ดึงใหม่เมื่อมีคนเลือก<p class="description">งานรายวันเก็บแค่ชื่อรุ่น รายละเอียด (ราคา ขุมพลัง มิติตัวถัง) ดึงจากเว็บผู้ผลิตเฉพาะเมื่อมีคนเลือกรุ่นนั้น แล้วเก็บไว้ ระบบไม่ดึงเองเบื้องหลัง (ประมาณ 1 บาทต่อรุ่น)</p></td></tr>';
 		echo '<tr><th>ค้นเว็บสูงสุดต่อยี่ห้อ</th><td><input type="number" min="1" max="15" name="max_search" value="' . esc_attr( $s['max_search'] ) . '" class="small-text"> ครั้ง <span class="description">(ครั้งละ $0.01)</span></td></tr>';
-		echo '<tr><th>ยี่ห้อที่ติดตาม</th><td><textarea name="brands" rows="12" class="large-text code">' . esc_textarea( $s['brands'] ) . '</textarea><p class="description">บรรทัดละยี่ห้อ ใส่แบรนด์ย่อยในวงเล็บได้ เช่น <code>GWM (Haval, ORA, Tank, WEY)</code> รุ่นของแบรนด์ย่อยจะอยู่ใต้ชื่อหลัก<br>ใส่ลิงก์หน้าราคาทางการต่อท้ายด้วย <code>|</code> ได้ เช่น <code>Toyota | https://www.toyota.co.th/...</code> ระบบจะเทียบราคาในหน้านั้นทุกวันฟรี</p></td></tr>';
+		echo '<tr><th>ยี่ห้อที่ติดตาม</th><td><textarea name="brands" rows="12" class="large-text code">' . esc_textarea( $s['brands'] ) . '</textarea><p class="description">บรรทัดละยี่ห้อ ใส่แบรนด์ย่อยในวงเล็บได้ เช่น <code>GWM (Haval, ORA, Tank, WEY)</code> รุ่นของแบรนด์ย่อยจะอยู่ใต้ชื่อหลัก<br>ใส่ลิงก์หน้ารวมรุ่น/ราคาทางการต่อท้ายด้วย <code>|</code> ได้ เช่น <code>Toyota | https://www.toyota.co.th/...</code> ระบบจะเทียบหน้านั้นทุกวันฟรี</p></td></tr>';
 		echo '<tr><th>เว็บที่ห้ามดึงข้อมูล</th><td><input type="text" name="blocked" value="' . esc_attr( $s['blocked'] ) . '" class="large-text code"><p class="description">AI จะไม่ค้นหรือเปิดเว็บเหล่านี้ (เช่น เว็บที่ข้อตกลงการใช้งานห้ามดึงข้อมูลอัตโนมัติ) คั่นด้วยจุลภาค</p></td></tr>';
 		echo '<tr><th>แหล่งข่าว (RSS)</th><td><textarea name="feeds" rows="5" class="large-text code">' . esc_textarea( $s['feeds'] ) . '</textarea><p class="description">บรรทัดละ <code>ชื่อ | URL</code> สูงสุด 10 แหล่ง</p></td></tr>';
 		echo '<tr><th>รุ่นที่เลือกไว้ตอนเปิดหน้า</th><td><input type="text" name="default_ids" value="' . esc_attr( $s['default_ids'] ) . '" class="large-text code"><p class="description">id สูงสุด 4 รุ่น คั่นด้วยจุลภาค (ดู id ได้ในแท็บรุ่นรถทั้งหมด) ว่างไว้ = ไม่เลือกอะไร</p></td></tr>';
@@ -1656,7 +1994,7 @@ final class MZ_Car_Compare {
 
 	private static function tab_import( $s, $st, $sp ) {
 		echo '<div class="card"><h2>ส่งออก</h2><p>ข้อมูลรุ่นทั้งหมดเป็น JSON (คัดลอกเก็บไว้สำรอง หรือแก้แล้วนำเข้าด้านล่าง)</p><textarea readonly rows="10" class="large-text code" onclick="this.select()">' . esc_textarea( wp_json_encode( array_values( self::models() ), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ) ) . '</textarea></div>';
-		echo '<div class="card"><h2>นำเข้า / แก้ทีละหลายรุ่น</h2><p>วาง JSON array ของรุ่น ต้องมี <code>id</code> <code>brand</code> <code>name</code> <code>length</code> <code>width</code> <code>height</code> id ที่มีอยู่แล้วจะถูกแทนที่ทั้งรายการ ใส่ <code>"locked": true</code> เพื่อไม่ให้ AI แก้ทับ</p>';
+		echo '<div class="card"><h2>นำเข้า / แก้ทีละหลายรุ่น</h2><p>วาง JSON array ของรุ่น ต้องมี <code>id</code> <code>brand</code> <code>name</code> (ใส่ <code>length</code> <code>width</code> <code>height</code> ด้วยถ้ามีสเปก) id ที่มีอยู่แล้วจะถูกแทนที่ทั้งรายการ ใส่ <code>"locked": true</code> เพื่อไม่ให้ AI แก้ทับ</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="mz_cc_import">';
 		wp_nonce_field( 'mz_cc_import' );
 		echo '<textarea name="json" rows="10" class="large-text code"></textarea>';

@@ -145,3 +145,12 @@ html[data-theme="dark"] .mzcc-pt--PHEV{color:#a5b4fc}
 .mzcc-toast.is-on{opacity:1;transform:translate(-50%,0)}
 .mzcc [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.mzcc *{transition:none!important}}
+/* สเปกรายรุ่น (ดึงเมื่อมีคนเลือกครั้งแรก) */
+.mzcc-pad{padding:28px 16px;text-align:center;margin:0}
+.mzcc-wait{color:var(--cc-warn)!important}
+.mzcc-specnote{background:var(--cc-warn-bg);color:var(--cc-text);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:13.5px}
+.is-spin::before{content:"";display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mzcc-spin .8s linear infinite}
+.mzcc-dots::after{content:"…";display:inline-block;animation:mzcc-blink 1.2s steps(3) infinite}
+@keyframes mzcc-spin{to{transform:rotate(360deg)}}
+@keyframes mzcc-blink{50%{opacity:.2}}
+.mzcc-dims--none{display:block;font-size:12px;color:var(--cc-muted);padding:10px;text-align:center}

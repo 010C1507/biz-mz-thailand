@@ -38,17 +38,74 @@
 	function num(v) { return (v == null || v === '') ? '-' : Number(v).toLocaleString('th-TH'); }
 	function mb(v) { return (v / 1000000).toFixed(v >= 10000000 ? 1 : 2).replace(/\.?0+$/, ''); }
 	function priceShort(m) {
-		if (!m.priceMin) { return 'ไม่ระบุราคา'; }
+		if (!m.priceMin) { return m.info ? 'ไม่ระบุราคา' : (SPEC[m.id] === 'loading' ? 'กำลังดึงราคา' : 'ราคา: เลือกเพื่อดู'); }
 		if (!m.priceMax || m.priceMax === m.priceMin) { return mb(m.priceMin) + ' ลบ.'; }
 		return mb(m.priceMin) + '–' + mb(m.priceMax) + ' ลบ.';
 	}
 	function priceFull(m) {
-		if (!m.priceMin) { return 'ไม่ระบุราคา'; }
+		if (!m.priceMin) { return m.info ? 'ไม่ระบุราคา' : '-'; }
 		if (!m.priceMax || m.priceMax === m.priceMin) { return num(m.priceMin) + ' บาท'; }
 		return num(m.priceMin) + ' – ' + num(m.priceMax) + ' บาท';
 	}
 	function el(html) { var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 	function sel() { return state.ids.map(function (id) { return BY_ID[id]; }).filter(Boolean); }
+	function col(m) { var i = state.ids.indexOf(m.id); return COLORS[i < 0 ? 0 : i]; }
+	function withSpec(list) { return list.filter(function (m) { return m.spec; }); }
+
+	/* ---------- สเปกรายรุ่น: ดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกครั้งแรก แล้วเก็บไว้ ---------- */
+	var SPEC = {}; // id => 'loading' | 'failed' | 'limited' | 'slow'
+	var polls = {};
+	function ajax(op, id) {
+		var u = D.ajax + '?action=mzcc_spec&op=' + op + '&id=' + encodeURIComponent(id) + '&_=' + Date.now();
+		return fetch(u, { credentials: 'same-origin', method: op === 'req' ? 'POST' : 'GET' }).then(function (r) { return r.json(); });
+	}
+	function gotSpec(id, res) {
+		if (res && res.status === 'ready' && res.model) {
+			var m = BY_ID[id];
+			Object.keys(res.model).forEach(function (k) { m[k] = res.model[k]; });
+			delete SPEC[id];
+			return true;
+		}
+		if (res && (res.status === 'failed' || res.status === 'none')) { SPEC[id] = 'failed'; return true; }
+		if (res && res.status === 'limited') { SPEC[id] = 'limited'; return true; }
+		return false;
+	}
+	function needSpec(id) {
+		var m = BY_ID[id];
+		if (m && m.spec && m.spec_checked && D.ajax && window.fetch && !SPEC[id]) {
+			// มีข้อมูลแล้ว: แสดงทันที ถ้าเก่ากว่ากำหนด แจ้งให้เซิร์ฟเวอร์ดึงใหม่ (ไม่ต้องรอ).
+			var age = (Date.now() - Date.parse(m.spec_checked)) / 864e5;
+			if (age >= (D.refresh || 30)) { SPEC[id] = 'fresh'; ajax('req', id).catch(function () {}); }
+			return;
+		}
+		if (!m || m.spec || SPEC[id] === 'loading') { return; }
+		if (m.failed) { SPEC[id] = 'failed'; return; }
+		if (!D.ajax || !window.fetch) { SPEC[id] = 'failed'; return; }
+		SPEC[id] = 'loading';
+		ajax('req', id).then(function (res) {
+			if (gotSpec(id, res)) { changedSpec(); return; }
+			poll(id, 0);
+		}).catch(function () { SPEC[id] = 'failed'; changedSpec(); });
+	}
+	function poll(id, n) {
+		clearTimeout(polls[id]);
+		if (state.ids.indexOf(id) < 0) { delete SPEC[id]; return; }
+		if (n >= 45) { SPEC[id] = 'slow'; changedSpec(); return; }
+		polls[id] = setTimeout(function () {
+			ajax('get', id).then(function (res) {
+				if (gotSpec(id, res)) { changedSpec(); return; }
+				poll(id, n + 1);
+			}).catch(function () { poll(id, n + 1); });
+		}, n < 3 ? 6000 : 4000);
+	}
+	function changedSpec() { renderCompare(); renderCatalog(); }
+	function specMsg(m) {
+		var st = SPEC[m.id];
+		if (st === 'failed' || m.failed) { return 'ยังหาขนาดตัวถังรุ่นนี้จากเว็บผู้ผลิตไม่พบ'; }
+		if (st === 'limited') { return 'มีคนขอข้อมูลจำนวนมาก ลองใหม่ภายหลัง'; }
+		if (st === 'slow') { return 'ยังดึงไม่เสร็จ ลองรีเฟรชอีกครั้งในอีกสักครู่'; }
+		return 'กำลังดึงราคาและสเปกจากเว็บผู้ผลิต…';
+	}
 	function bodyLabel(b) { return BODIES[b] || b; }
 	var toastTimer;
 	function toast(msg) {
@@ -107,6 +164,7 @@
 				}).join('') + '</div>' +
 			'</div>' +
 			'<div data-content>' +
+				'<div data-specnote></div>' +
 				'<div class="mzcc-grid2">' +
 					'<div class="mzcc-card">' +
 						'<div class="mzcc-row mzcc-between"><div><h3>จำลองขนาดตัวถังตามสัดส่วนจริง</h3><p class="mzcc-muted">เทียบเพดานอาคารจอดรถและช่องจอดมาตรฐาน</p></div>' +
@@ -168,7 +226,7 @@
 	function add(id) {
 		if (state.ids.indexOf(id) > -1) { return; }
 		if (state.ids.length >= MAX) { toast('เลือกได้สูงสุด 4 รุ่น เอาออกก่อน 1 รุ่น'); return; }
-		state.ids.push(id); changed();
+		state.ids.push(id); needSpec(id); changed();
 	}
 	function remove(id) { state.ids = state.ids.filter(function (x) { return x !== id; }); changed(); }
 	function toggle(id) { if (state.ids.indexOf(id) > -1) { remove(id); } else { add(id); } }
@@ -202,18 +260,25 @@
 		var s = sel();
 		q('[data-count]').textContent = s.length;
 		q('[data-chips]').innerHTML = s.map(function (m, i) {
-			return '<span class="mzcc-chip" style="--c:' + COLORS[i] + '"><i></i><span><strong>' + esc(m.short || m.name) + '</strong><small>' + esc(m.brand) + ' · ' + esc(priceShort(m)) + '</small></span>' +
+			var wait = !m.spec ? '<small class="mzcc-wait' + (SPEC[m.id] === 'loading' ? ' is-spin' : '') + '">' + esc(specMsg(m)) + '</small>' : '';
+			return '<span class="mzcc-chip" style="--c:' + COLORS[i] + '"><i></i><span><strong>' + esc(m.short || m.name) + '</strong><small>' + esc(m.brand) + ' · ' + esc(priceShort(m)) + '</small>' + wait + '</span>' +
 				'<button type="button" data-remove="' + esc(m.id) + '" aria-label="เอาออก">×</button></span>';
 		}).join('') + (s.length < MAX ? '<span class="mzcc-chip mzcc-chip--slot">ว่าง ' + (MAX - s.length) + ' ช่อง</span>' : '');
 		var sg = suggestions();
 		q('[data-suggest]').innerHTML = sg.length ? '<span class="mzcc-muted mzcc-small">คู่แข่งราคาใกล้กัน:</span> ' + sg.map(function (m) {
-			return '<button type="button" class="mzcc-pill" data-add="' + esc(m.id) + '">+ ' + esc(m.short || m.name) + ' <small>' + esc(priceShort(m)) + '</small></button>';
+			return '<button type="button" class="mzcc-pill" data-add="' + esc(m.id) + '">+ ' + esc(m.short || m.name) + (m.priceMin ? ' <small>' + esc(priceShort(m)) + '</small>' : '') + '</button>';
 		}).join('') : '';
 		renderPicker();
 		q('[data-empty]').hidden = s.length > 0;
 		q('[data-content]').hidden = s.length === 0;
 		if (!s.length) { return; }
-		renderSvg(s); renderBars(s); renderTable(s);
+		var ws = withSpec(s);
+		var waiting = s.filter(function (m) { return !m.spec; });
+		q('[data-specnote]').innerHTML = waiting.length ? waiting.map(function (m) {
+			return '<div class="mzcc-specnote' + (SPEC[m.id] === 'loading' ? ' is-spin' : '') + '"><strong>' + esc(m.short || m.name) + ':</strong> ' + esc(specMsg(m)) +
+				(SPEC[m.id] === 'loading' ? ' <span class="mzcc-muted">(ครั้งแรกใช้เวลาประมาณ 1 นาที ครั้งต่อไปขึ้นทันที)</span>' : '') + '</div>';
+		}).join('') : '';
+		renderSvg(ws); renderBars(ws); renderTable(s);
 	}
 
 	/* side profile: สัดส่วนรูปทรงตามประเภทรถ (x = ส่วนของความยาว, y = ส่วนของความสูงตัวถังเหนือใต้ท้อง) */
@@ -231,6 +296,7 @@
 
 	function renderSvg(models) {
 		var box = q('[data-svgbox]'), ver = q('[data-verdicts]');
+		if (!models.length) { box.innerHTML = '<p class="mzcc-muted mzcc-pad">ภาพจำลองจะแสดงเมื่อได้สเปกตัวถังแล้ว</p>'; ver.innerHTML = ''; return; }
 		qa('[data-svg]').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-svg') === state.svg); });
 		q('[data-ctl="side"]').hidden = state.svg !== 'side';
 		q('[data-ctl="top"]').hidden = state.svg !== 'top';
@@ -249,7 +315,7 @@
 			for (var gx = 1000; gx < maxLen; gx += 1000) {
 				out += '<text x="' + sx(gx) + '" y="' + (H - 8) + '" class="mzcc-axis" text-anchor="middle">' + gx / 1000 + ' ม.</text>';
 			}
-			models.map(function (m, i) { return { m: m, c: COLORS[i] }; }).sort(function (a, b) { return b.m.length - a.m.length; }).forEach(function (o) {
+			models.map(function (m) { return { m: m, c: col(m) }; }).sort(function (a, b) { return b.m.length - a.m.length; }).forEach(function (o) {
 				var m = o.m, gc = m.groundClearance || 160, top = sy(m.height), bot = sy(gc), x0 = sx(0), w = sx(m.length) - x0, h = bot - top;
 				var shape = SHAPES[m.body] || SHAPES.suv;
 				var pts = shape.map(function (p) { return (x0 + p[0] * w).toFixed(1) + ',' + (top + p[1] / .55 * (h * .55)).toFixed(1); });
@@ -267,7 +333,7 @@
 			ver.innerHTML = models.map(function (m, i) {
 				var d = state.ceiling - m.height, cls = d < 0 ? 'bad' : d < 60 ? 'warn' : 'ok';
 				var txt = d < 0 ? 'เกินเพดาน (' + num(d) + ' มม.)' : d < 60 ? 'เฉียดมาก (+' + d + ' มม.)' : 'ผ่านสบาย (+' + num(d) + ' มม.)';
-				return '<div class="mzcc-verdict is-' + cls + '"><span><i style="background:' + COLORS[i] + '"></i>' + esc(m.short || m.name) + ' (' + num(m.height) + ' มม.)</span><strong>' + txt + '</strong></div>';
+				return '<div class="mzcc-verdict is-' + cls + '"><span><i style="background:' + col(m) + '"></i>' + esc(m.short || m.name) + ' (' + num(m.height) + ' มม.)</span><strong>' + txt + '</strong></div>';
 			}).join('');
 		} else {
 			var bayL = 5000, maxW = 3000, p = 34;
@@ -275,14 +341,14 @@
 			var bw = bayL * sc, bh = state.bay * sc;
 			out += '<rect x="' + (cx - bw / 2) + '" y="' + (cy2 - bh / 2) + '" width="' + bw + '" height="' + bh + '" rx="5" class="mzcc-bay"/>' +
 				'<text x="' + cx + '" y="' + (cy2 - bh / 2 - 7) + '" text-anchor="middle" class="mzcc-axis">ช่องจอด 5.00 × ' + (state.bay / 1000).toFixed(2) + ' ม.</text>';
-			models.map(function (m, i) { return { m: m, c: COLORS[i] }; }).sort(function (a, b) { return b.m.length * b.m.width - a.m.length * a.m.width; }).forEach(function (o) {
+			models.map(function (m) { return { m: m, c: col(m) }; }).sort(function (a, b) { return b.m.length * b.m.width - a.m.length * a.m.width; }).forEach(function (o) {
 				var l = o.m.length * sc, w = o.m.width * sc;
 				out += '<rect x="' + (cx - l / 2) + '" y="' + (cy2 - w / 2) + '" width="' + l + '" height="' + w + '" rx="' + Math.min(14, w / 4) + '" fill="' + o.c + '" fill-opacity=".12" stroke="' + o.c + '" stroke-width="2"/>';
 			});
 			ver.innerHTML = models.map(function (m, i) {
 				var side = Math.round((state.bay - m.width) / 2 / 10), over = Math.round((m.length - bayL) / 10);
 				var cls = side < 20 ? 'bad' : side < 28 ? 'warn' : 'ok';
-				return '<div class="mzcc-verdict is-' + cls + '"><span><i style="background:' + COLORS[i] + '"></i>' + esc(m.short || m.name) + '</span><strong>เหลือข้างละ ' + side + ' ซม. · ' + (over > 0 ? 'ยื่น +' + over + ' ซม.' : 'พอดีช่อง') + '</strong></div>';
+				return '<div class="mzcc-verdict is-' + cls + '"><span><i style="background:' + col(m) + '"></i>' + esc(m.short || m.name) + '</span><strong>เหลือข้างละ ' + side + ' ซม. · ' + (over > 0 ? 'ยื่น +' + over + ' ซม.' : 'พอดีช่อง') + '</strong></div>';
 			}).join('');
 		}
 		box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ภาพเปรียบเทียบขนาดรถ">' + out + '</svg>';
@@ -301,6 +367,7 @@
 	}
 	function renderBars(models) {
 		var k = state.metric, meta = METRIC[k];
+		if (k !== 'priceMin') { models = withSpec(models); } else { models = sel(); }
 		qa('[data-metric]').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-metric') === k); });
 		var vals = models.map(function (m) { return m[k]; });
 		var have = vals.filter(function (v) { return v != null; });
@@ -309,7 +376,7 @@
 		var floor = k === 'priceMin' ? 0 : min * .85;
 		q('[data-bars]').innerHTML = models.map(function (m, i) {
 			var v = m[k], pct = v == null ? 0 : Math.max(4, (v - floor) / (max - floor || 1) * 100);
-			return '<div class="mzcc-barrow"><span class="mzcc-barname">' + esc(m.short || m.name) + '</span><span class="mzcc-bartrack"><span style="width:' + pct.toFixed(1) + '%;background:' + COLORS[i] + '"></span></span><strong>' + esc(fmtMetric(k, v)) + '</strong></div>';
+			return '<div class="mzcc-barrow"><span class="mzcc-barname">' + esc(m.short || m.name) + '</span><span class="mzcc-bartrack"><span style="width:' + pct.toFixed(1) + '%;background:' + col(m) + '"></span></span><strong>' + esc(fmtMetric(k, v)) + '</strong></div>';
 		}).join('');
 		var ins = '';
 		if (have.length >= 2) {
@@ -335,10 +402,12 @@
 			};
 		}
 		var mm = function (v) { return num(v) + ' มม.'; };
+		var INFO_ROWS = { 'ราคา': 1, 'ขุมพลัง': 1, 'จุดเด่น': 1 };
+		var SPEC_ROWS = { 'ที่นั่ง': 1, 'ประตู': 1, 'ความยาว': 1, 'ความกว้าง': 1, 'ความสูง': 1, 'ฐานล้อ': 1, 'ระยะต่ำสุดจากพื้น': 1, 'รัศมีวงเลี้ยว': 1 };
 		var rows = [
 			['ราคา', function (m) { var b = best('priceMin', 'min'); return '<span class="' + (b !== null && m.priceMin === b ? 'mzcc-best' : '') + '"><strong>' + esc(priceFull(m)) + '</strong></span>'; }],
 			['ประเภท', function (m) { return esc(bodyLabel(m.body)) + (m.segmentLabel ? '<br><small class="mzcc-muted">' + esc(m.segmentLabel) + '</small>' : ''); }],
-			['ขุมพลัง', function (m) { return '<span class="mzcc-pt mzcc-pt--' + esc(m.powerType) + '">' + esc(m.powerType) + '</span> ' + esc(m.powerDetail); }],
+			['ขุมพลัง', function (m) { return (m.powerType ? '<span class="mzcc-pt mzcc-pt--' + esc(m.powerType) + '">' + esc(m.powerType) + '</span> ' : '') + esc(m.powerDetail || (m.powerType ? '' : '-')); }],
 			['ที่นั่ง', function (m) { return esc(m.seats || '-'); }],
 			['ประตู', function (m) { return esc(m.doors || '-'); }],
 			['ความยาว', hl('length', 'min', mm)],
@@ -357,13 +426,20 @@
 				return (s.length ? s.map(function (u) {
 					var h = u.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
 					return '<a href="' + esc(u) + '" target="_blank" rel="nofollow noopener noreferrer">' + esc(h) + '</a>';
-				}).join(', ') : '-') + (m.checked ? '<br><small class="mzcc-muted">ตรวจ ' + esc(m.checked) + '</small>' : '');
+				}).join(', ') : '-') + (m.checked ? '<br><small class="mzcc-muted">รายชื่อรุ่นตรวจ ' + esc(m.checked) + (m.spec_checked ? ' · รายละเอียดตรวจ ' + esc(m.spec_checked) : '') + '</small>' : '');
 			}]
 		];
 		q('[data-table]').innerHTML = '<thead><tr><th>หัวข้อ</th>' + models.map(function (m, i) {
-			return '<th><span class="mzcc-dot" style="background:' + COLORS[i] + '"></span>' + esc(m.name) + '</th>';
+			return '<th><span class="mzcc-dot" style="background:' + col(m) + '"></span>' + esc(m.name) + '</th>';
 		}).join('') + '</tr></thead><tbody>' + rows.map(function (r) {
-			return '<tr><th scope="row">' + esc(r[0]) + '</th>' + models.map(function (m) { return '<td>' + r[1](m) + '</td>'; }).join('') + '</tr>';
+			var isSpec = SPEC_ROWS[r[0]] || r[0].indexOf('เพดาน') === 0;
+			var isInfo = INFO_ROWS[r[0]];
+			return '<tr><th scope="row">' + esc(r[0]) + '</th>' + models.map(function (m) {
+				if ((isSpec && !m.spec && !(r[0] === 'ที่นั่ง' && m.seats) && !(r[0] === 'ประตู' && m.doors)) || (isInfo && !m.info)) {
+					return '<td><span class="mzcc-muted mzcc-small' + (SPEC[m.id] === 'loading' ? ' mzcc-dots' : '') + '">' + (SPEC[m.id] === 'loading' ? 'กำลังดึงข้อมูล' : 'ไม่มีข้อมูล') + '</span></td>';
+				}
+				return '<td>' + r[1](m) + '</td>';
+			}).join('') + '</tr>';
 		}).join('') + '</tbody>';
 	}
 
@@ -371,20 +447,20 @@
 	function filtered() {
 		var f = state.f, qq = f.q.trim().toLowerCase();
 		var list = MODELS.filter(function (m) {
-			if (qq && (m.name + ' ' + m.brand + ' ' + m.powerDetail + ' ' + (m.segmentLabel || '')).toLowerCase().indexOf(qq) < 0) { return false; }
+			if (qq && (m.name + ' ' + m.brand + ' ' + (m.powerDetail || '') + ' ' + (m.segmentLabel || '')).toLowerCase().indexOf(qq) < 0) { return false; }
 			if (f.body !== 'all' && m.body !== f.body) { return false; }
 			if (f.brand !== 'all' && m.brand !== f.brand) { return false; }
 			if (f.power !== 'all' && m.powerType !== f.power) { return false; }
-			if (f.maxH < 2600 && m.height > f.maxH) { return false; }
+			if (f.maxH < 2600 && (!m.spec || m.height > f.maxH)) { return false; }
 			if (f.budget < BUDGET_MAX && (!m.priceMin || m.priceMin > f.budget)) { return false; }
 			return true;
 		});
 		var by = {
 			priceAsc: function (a, b) { return (a.priceMin || 1e12) - (b.priceMin || 1e12); },
 			priceDesc: function (a, b) { return (b.priceMin || 0) - (a.priceMin || 0); },
-			lengthAsc: function (a, b) { return a.length - b.length; },
-			widthAsc: function (a, b) { return a.width - b.width; },
-			heightAsc: function (a, b) { return a.height - b.height; },
+			lengthAsc: function (a, b) { return (a.length || 1e9) - (b.length || 1e9); },
+			widthAsc: function (a, b) { return (a.width || 1e9) - (b.width || 1e9); },
+			heightAsc: function (a, b) { return (a.height || 1e9) - (b.height || 1e9); },
 			turnAsc: function (a, b) { return (a.turningRadius || 99) - (b.turningRadius || 99); },
 			name: function (a, b) { return (a.brand + a.name).localeCompare(b.brand + b.name); }
 		};
@@ -401,10 +477,13 @@
 		q('[data-cards]').innerHTML = show.length ? show.map(function (m) {
 			var on = state.ids.indexOf(m.id) > -1;
 			return '<article class="mzcc-item' + (on ? ' is-on' : '') + '">' +
-				'<div class="mzcc-row mzcc-between mzcc-top"><span class="mzcc-pt mzcc-pt--' + esc(m.powerType) + '">' + esc(m.powerType) + ' · ' + esc(bodyLabel(m.body)) + '</span><strong class="mzcc-price">' + esc(priceShort(m)) + '</strong></div>' +
+				'<div class="mzcc-row mzcc-between mzcc-top"><span class="mzcc-pt mzcc-pt--' + esc(m.powerType || 'na') + '">' + (m.powerType ? esc(m.powerType) + ' · ' : '') + esc(bodyLabel(m.body)) + '</span><strong class="mzcc-price">' + esc(priceShort(m)) + '</strong></div>' +
 				'<h4>' + esc(m.name) + '</h4>' +
-				'<div class="mzcc-dims"><div><small>ยาว</small><b>' + num(m.length) + '</b></div><div><small>กว้าง</small><b>' + num(m.width) + '</b></div><div><small>สูง</small><b>' + num(m.height) + '</b></div></div>' +
-				'<p class="mzcc-meta">ฐานล้อ <b>' + num(m.wheelbase) + '</b> มม. · วงเลี้ยว <b>' + (m.turningRadius != null ? m.turningRadius + ' ม.' : 'ไม่ระบุ') + '</b>' + (m.seats ? ' · ' + esc(m.seats) : '') + '</p>' +
+				(m.spec ?
+					'<div class="mzcc-dims"><div><small>ยาว</small><b>' + num(m.length) + '</b></div><div><small>กว้าง</small><b>' + num(m.width) + '</b></div><div><small>สูง</small><b>' + num(m.height) + '</b></div></div>' +
+					'<p class="mzcc-meta">ฐานล้อ <b>' + num(m.wheelbase) + '</b> มม. · วงเลี้ยว <b>' + (m.turningRadius != null ? m.turningRadius + ' ม.' : 'ไม่ระบุ') + '</b>' + (m.seats ? ' · ' + esc(m.seats) : '') + '</p>'
+					: '<div class="mzcc-dims mzcc-dims--none">' + (SPEC[m.id] === 'loading' ? 'กำลังดึงรายละเอียดจากเว็บผู้ผลิต…' : m.info ? 'ไม่พบขนาดตัวถัง' : 'กดเพิ่มเข้าเปรียบเทียบ เพื่อดึงราคาและสเปกจากเว็บผู้ผลิต') + '</div>' +
+					(m.powerDetail ? '<p class="mzcc-meta">' + esc(m.powerDetail) + '</p>' : '')) +
 				(m.note ? '<p class="mzcc-meta mzcc-muted">' + esc(m.note) + '</p>' : '') +
 				'<button type="button" class="mzcc-btn ' + (on ? 'mzcc-btn--primary' : 'mzcc-btn--soft') + ' mzcc-full" data-toggle="' + esc(m.id) + '">' + (on ? '✓ เลือกแล้ว (กดเพื่อเอาออก)' : '+ เพิ่มเข้าตารางเปรียบเทียบ') + '</button>' +
 			'</article>';
@@ -467,7 +546,7 @@
 			renderCatalog();
 		});
 	});
-	window.addEventListener('hashchange', function () { var h = readHash(); if (h) { state.ids = h; renderCompare(); renderCatalog(); } });
+	window.addEventListener('hashchange', function () { var h = readHash(); if (h) { state.ids = h; h.forEach(needSpec); renderCompare(); renderCatalog(); } });
 
 	/* ---------- start ---------- */
 	var fromHash = readHash();
@@ -475,6 +554,7 @@
 	q('[data-ceil]').value = state.ceiling;
 	q('[data-bay]').value = state.bay;
 	syncFilterInputs();
+	state.ids.forEach(needSpec);
 	setView('compare');
 	renderCompare();
 })();

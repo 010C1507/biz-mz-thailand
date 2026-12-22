@@ -147,6 +147,11 @@
           <button class="btn-reset" id="reset">ล้างค่า</button>
         </div>
         <div class="save" id="saveMsg"></div>
+        <div class="btns" id="adminBtns" style="margin-top:10px;display:none">
+          <button class="btn-print" id="saveDef" title="ใช้เป็นราคาตั้งต้นของใบเสนอราคาใหม่ทุกเครื่อง">บันทึกเป็นราคาตั้งต้น</button>
+          <button class="btn-reset" id="clearDef" title="กลับไปใช้ราคาตั้งต้นของระบบ">คืนค่าระบบ</button>
+        </div>
+        <div class="save" id="defMsg"></div>
       </aside>
     </div>
 
@@ -184,12 +189,16 @@ const DEFAULT = [
   ]},
 ];
 const KEY = 'mz-quote-v4';
-let state = load() || structuredClone(DEFAULT);
+const SRV = window.MZQ || {};            // ค่าตั้งต้นที่แอดมินบันทึกไว้บนเซิร์ฟเวอร์ (ถ้ามี)
+const DV = SRV.v || 0;                   // เวอร์ชันของค่าตั้งต้น เปลี่ยนเมื่อแอดมินบันทึกใหม่
+const BASE = (SRV.groups && SRV.groups.length) ? SRV.groups : DEFAULT;
+let state = load() || structuredClone(BASE);
 const fmt = n => n.toLocaleString('th-TH',{minimumFractionDigits:0, maximumFractionDigits:2});
 const baht = n => fmt(n) + ' บาท';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-function load(){ try{ return JSON.parse(localStorage.getItem(KEY))?.groups }catch{ return null } }
+function stored(){ try{ const o = JSON.parse(localStorage.getItem(KEY)); return o && (o.dv||0) === DV ? o : null }catch{ return null } }
+function load(){ return stored()?.groups || null }
 
 function render(){
   const root = document.getElementById('groups');
@@ -261,7 +270,7 @@ let saveT;
 function save(){
   const fields = {};
   document.querySelectorAll('[data-save]').forEach(el => fields[el.id] = el.type==='checkbox' ? el.checked : el.value);
-  try{ localStorage.setItem(KEY, JSON.stringify({groups:state, fields})); }catch{}
+  try{ localStorage.setItem(KEY, JSON.stringify({groups:state, fields, dv:DV})); }catch{}
   clearTimeout(saveT); set('saveMsg','บันทึกอัตโนมัติในเครื่องนี้แล้ว');
   saveT = setTimeout(()=>set('saveMsg',''), 1500);
 }
@@ -295,9 +304,34 @@ document.getElementById('reset').addEventListener('click', () => {
   localStorage.removeItem(KEY); location.reload();
 });
 
+// ราคาตั้งต้น (เฉพาะแอดมิน ผ่าน wp-admin)
+if (SRV.ajax){
+  document.getElementById('adminBtns').style.display = '';
+  const post = async (payload, okMsg) => {
+    const m = document.getElementById('defMsg'); m.textContent = 'กำลังบันทึก...';
+    try{
+      const body = new URLSearchParams({action:SRV.action, _wpnonce:SRV.nonce, data:JSON.stringify(payload)});
+      const r = await fetch(SRV.ajax, {method:'POST', body, credentials:'same-origin'});
+      const j = await r.json();
+      if (!r.ok || !j.success) throw 0;
+      m.textContent = okMsg; setTimeout(()=>location.reload(), 700);
+    }catch{ m.textContent = 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'; }
+  };
+  document.getElementById('saveDef').addEventListener('click', () => {
+    if (!confirm('บันทึกค่าปัจจุบันเป็นราคาตั้งต้นของใบเสนอราคาใหม่ทุกเครื่อง?')) return;
+    const fields = {};
+    ['qvalid','discount','vat','yearFree','notes'].forEach(id => { const el = document.getElementById(id); fields[id] = el.type==='checkbox' ? el.checked : el.value; });
+    post({groups:state, fields}, 'บันทึกราคาตั้งต้นแล้ว');
+  });
+  document.getElementById('clearDef').addEventListener('click', () => {
+    if (!confirm('คืนราคาตั้งต้นกลับเป็นค่าของระบบ?')) return;
+    post({groups:[], fields:{}}, 'คืนค่าระบบแล้ว');
+  });
+}
+
 // init fields
 (function init(){
-  let saved = {}; try{ saved = JSON.parse(localStorage.getItem(KEY))?.fields || {} }catch{}
+  const saved = stored()?.fields || SRV.fields || {};
   const today = new Date();
   const d = today.toISOString().slice(0,10);
   document.getElementById('qdate').value = d;

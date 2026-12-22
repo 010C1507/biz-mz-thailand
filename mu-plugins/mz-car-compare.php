@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MZ เปรียบเทียบรถ
  * Description: หน้า "เปรียบเทียบรถ" (รถใหม่ทุกรุ่นที่ขายในไทย) เทียบมิติตัวถัง ที่จอดรถ ราคา สูงสุด 4 รุ่น พร้อมหน้ารวมทุกรุ่นและตัวกรอง ตรวจรายชื่อรุ่นวันละครั้ง ส่วนรายละเอียดดึงจากเว็บผู้ผลิตเมื่อมีคนเลือกรุ่นนั้น จัดการที่เมนู เปรียบเทียบรถ เปิด/ปิดได้ใน Package Control
- * Version: 1.0.4
+ * Version: 1.1.0
  *
  * วางไว้ใน wp-content/mu-plugins/ คู่กับโฟลเดอร์ mz-car-compare/ (app.js, app.css, seed.json)
  * หน้าเว็บ: shortcode [mz_car_compare] ปลั๊กอินสร้างหน้า "เปรียบเทียบรถ" (/car-compare/) และเพิ่มในเมนูหลักให้เองครั้งแรกที่ผู้ดูแลเข้าหลังบ้าน
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class MZ_Car_Compare {
 
-	const VERSION   = '1.0.4';
+	const VERSION   = '1.1.0';
 	const OPT       = 'mz_cc_settings';
 	const DATA      = 'mz_cc_models';
 	const PENDING   = 'mz_cc_pending';
@@ -123,6 +123,7 @@ final class MZ_Car_Compare {
 			'spec_daily_max' => 80, // ดึงสเปกรวมทุกทางไม่เกินกี่รุ่นต่อวัน.
 			'spec_per_ip'    => 6,  // ผู้ชม 1 คน (IP) ขอดึงสเปกได้กี่รุ่นต่อชั่วโมง.
 			'detail_days'    => 30, // รายละเอียดเก่ากว่านี้ ดึงใหม่เมื่อมีคนเลือกรุ่นนั้น.
+			'spec_source'    => 'news', // official = เว็บผู้ผลิตอย่างเดียว, news = เว็บผู้ผลิตก่อน แล้วสำรองด้วยเว็บข่าวรถไทย.
 			'brands'      => self::default_brands(),
 			'feeds'       => self::default_feeds(),
 			'blocked'     => 'bangkokmotorhaus.com', // เว็บที่ห้ามดึงข้อมูลอัตโนมัติตามข้อตกลงของเขา: AI จะไม่ค้น/เปิดเว็บเหล่านี้.
@@ -970,15 +971,25 @@ final class MZ_Car_Compare {
 		$s     = self::settings();
 		$model = isset( self::models_ai()[ $s['ai_model'] ] ) ? $s['ai_model'] : 'claude-haiku-5-5';
 		$block = self::blocked_domains() ? array( 'blocked_domains' => self::blocked_domains() ) : array();
+		$only  = 'official' === $s['spec_source'];
+		if ( $only ) {
+			$hosts = self::official_hosts( $r );
+			if ( ! $hosts ) {
+				return array( 'found' => false ); // ไม่รู้เว็บผู้ผลิต ไม่เรียก API.
+			}
+			$block = array( 'allowed_domains' => $hosts ); // ใช้คู่กับ blocked_domains ไม่ได้ และเว็บที่ห้ามไม่อยู่ในรายการนี้อยู่แล้ว.
+		}
 		$user  = 'รุ่น: ' . $r['name'] . ' (ยี่ห้อ ' . $r['brand'] . ', ' . ( isset( self::bodies()[ $r['body'] ] ) ? self::bodies()[ $r['body'] ] : $r['body'] ) . ")\n"
 			. ( ! empty( $r['url'] ) ? 'หน้ารุ่นบนเว็บทางการ: ' . $r['url'] . " (เปิดด้วย web_fetch ก่อน หน้าสเปก/โบรชัวร์มักลิงก์จากหน้านี้)\n" : '' )
 			. "หาราคา ขุมพลัง และสเปกตัวถังตามรุ่นที่ขายในไทย แล้วส่งด้วย submit_specs";
 		$body  = array(
 			'model'         => $model,
 			'max_tokens'    => 8000,
-			'system'        => "หารายละเอียดรถรุ่นที่กำหนดตามที่ขายในประเทศไทย จากเว็บทางการของแบรนด์ในไทยก่อน (หน้ารุ่น หน้าราคา หน้าสเปก โบรชัวร์) ถ้าไม่มีตัวเลขจึงใช้เว็บข่าวรถไทยที่น่าเชื่อถือ\n"
+			'system'        => ( $only
+					? "หารายละเอียดรถรุ่นที่กำหนดตามที่ขายในประเทศไทย จากเว็บทางการของผู้ผลิต/ตัวแทนจำหน่ายอย่างเป็นทางการเท่านั้น (หน้ารุ่น หน้าราคา หน้าสเปก โบรชัวร์ รวมไฟล์ PDF) เครื่องมือถูกจำกัดโดเมนไว้แล้ว ถ้าเว็บทางการไม่มีตัวเลขไหน ให้ใส่ null ห้ามหาจากแหล่งอื่น\n"
+					: "หารายละเอียดรถรุ่นที่กำหนดตามที่ขายในประเทศไทย จากเว็บทางการของแบรนด์ในไทยก่อน (หน้ารุ่น หน้าราคา หน้าสเปก โบรชัวร์) ถ้าไม่มีตัวเลขจึงใช้เว็บข่าวรถไทยที่น่าเชื่อถือ\n" )
 				. "- ราคา priceMin-priceMax เป็นบาท ราคาขายปลีกแนะนำของรุ่นย่อยถูกสุด-แพงสุด ไม่รวมส่วนลด\n"
-				. "- เว็บทางการบางแห่งโหลดสเปกด้วย JavaScript ถ้า web_fetch ไม่เจอตัวเลข ให้ค้นด้วย web_search หา 'สเปก <ชื่อรุ่น> ยาว กว้าง สูง' จากเว็บข่าวรถไทยที่น่าเชื่อถือ (เช่น autospinn, headlightmag, carsome, one2car, motortrivia, tnnautonews) แล้วใส่ URL ไว้ใน sources\n"
+				. ( $only ? '' : "- เว็บทางการบางแห่งโหลดสเปกด้วย JavaScript ถ้า web_fetch ไม่เจอตัวเลข ให้ค้นด้วย web_search หา 'สเปก <ชื่อรุ่น> ยาว กว้าง สูง' จากเว็บข่าวรถไทยที่น่าเชื่อถือ (เช่น autospinn, headlightmag, carsome, one2car, motortrivia, tnnautonews) แล้วใส่ URL ไว้ใน sources\n" )
 				. "- มิติเป็นมิลลิเมตร (ยาว กว้าง สูง ฐานล้อ ระยะต่ำสุดจากพื้น) รัศมีวงเลี้ยวเป็นเมตร ถ้ารุ่นย่อยต่างกันใช้รุ่นที่ขายหลัก\n"
 				. "- หาไม่พบให้ใส่ null ห้ามประมาณหรือเดา ถ้าไม่พบ ยาว กว้าง สูง ให้ found=false\n"
 				. "- ใส่ URL ที่มีตัวเลขจริงใน sources ใช้ไม่เกินที่จำเป็น เสร็จแล้วเรียก submit_specs ครั้งเดียว",
@@ -1004,6 +1015,29 @@ final class MZ_Car_Compare {
 		$res            = self::tool_loop( $body, $key, 'submit_specs', 'found' );
 		self::$deadline = 0;
 		return $res;
+	}
+
+	/** โดเมนเว็บผู้ผลิตของรุ่นนี้: จากลิงก์หน้ารุ่น และลิงก์หน้ารวมรุ่นของยี่ห้อในตั้งค่า (ตัด www). */
+	public static function official_hosts( $r ) {
+		$urls = array();
+		if ( ! empty( $r['url'] ) ) {
+			$urls[] = $r['url'];
+		}
+		$rows = self::brand_rows();
+		$bk   = self::brand_key( isset( $r['brand'] ) ? $r['brand'] : '' );
+		foreach ( $rows as $k => $row ) {
+			if ( ( $k === $bk || sanitize_title( self::brand_name( $row['line'] ) ) === sanitize_title( isset( $r['brand'] ) ? $r['brand'] : '' ) ) && ! empty( $row['url'] ) ) {
+				$urls[] = $row['url'];
+			}
+		}
+		$out = array();
+		foreach ( $urls as $u ) {
+			$h = strtolower( preg_replace( '/^www\./', '', (string) wp_parse_url( $u, PHP_URL_HOST ) ) );
+			if ( $h && ! in_array( $h, self::blocked_domains(), true ) && ! in_array( $h, $out, true ) ) {
+				$out[] = $h;
+			}
+		}
+		return $out;
 	}
 
 	/** รุ่นที่ยังไม่มีรายละเอียดและควรลองดึง (ไม่เคยลอง หรือลองไม่สำเร็จเกิน 7 วันแล้ว). */
@@ -1717,6 +1751,7 @@ final class MZ_Car_Compare {
 		$s['max_search']  = max( 1, min( 15, (int) ( isset( $p['max_search'] ) ? $p['max_search'] : 6 ) ) );
 		$s['spec_daily_max'] = max( 0, min( 1000, (int) ( isset( $p['spec_daily_max'] ) ? $p['spec_daily_max'] : 80 ) ) );
 		$s['spec_per_ip']    = max( 1, min( 100, (int) ( isset( $p['spec_per_ip'] ) ? $p['spec_per_ip'] : 6 ) ) );
+		$s['spec_source']    = isset( $p['spec_source'] ) && 'official' === $p['spec_source'] ? 'official' : 'news';
 		$s['detail_days']    = max( 7, min( 365, (int) ( isset( $p['detail_days'] ) ? $p['detail_days'] : 30 ) ) );
 		$lines            = array();
 		foreach ( preg_split( '/\r\n|\r|\n/', isset( $p['brands'] ) ? (string) $p['brands'] : '' ) as $l ) {
@@ -2034,7 +2069,7 @@ final class MZ_Car_Compare {
 		echo '<tr><th>ตรวจด้วย AI สูงสุด</th><td><input type="number" min="1" max="100" name="max_per_day" value="' . esc_attr( $s['max_per_day'] ) . '" class="small-text"> ยี่ห้อต่อวัน <span class="description">(ไม่นับที่กดเอง)</span></td></tr>';
 		echo '<tr><th>เริ่มงานรายวันเวลา</th><td><input type="number" min="0" max="23" name="run_hour" value="' . esc_attr( $s['run_hour'] ) . '" class="small-text"> :00 น.</td></tr>';
 		echo '<tr><th>เพดานค่าใช้จ่ายต่อเดือน</th><td>$ <input type="number" min="0" step="1" name="budget_usd" value="' . esc_attr( $s['budget_usd'] ) . '" class="small-text"> <span class="description">ถึงแล้วหยุดอัปเดตจนต้นเดือนหน้า (0 = ไม่จำกัด)</span></td></tr>';
-		echo '<tr><th>ดึงสเปกเมื่อมีคนค้นหา</th><td>รวมไม่เกิน <input type="number" min="0" max="1000" name="spec_daily_max" value="' . esc_attr( $s['spec_daily_max'] ) . '" class="small-text"> รุ่นต่อวัน · ผู้ชม 1 คนขอได้ <input type="number" min="1" max="100" name="spec_per_ip" value="' . esc_attr( $s['spec_per_ip'] ) . '" class="small-text"> รุ่นต่อชั่วโมง · ข้อมูลเก่ากว่า <input type="number" min="7" max="365" name="detail_days" value="' . esc_attr( $s['detail_days'] ) . '" class="small-text"> วัน ดึงใหม่เมื่อมีคนเลือก<p class="description">งานรายวันเก็บแค่ชื่อรุ่น รายละเอียด (ราคา ขุมพลัง มิติตัวถัง) ดึงจากเว็บผู้ผลิตเฉพาะเมื่อมีคนเลือกรุ่นนั้น แล้วเก็บไว้ ระบบไม่ดึงเองเบื้องหลัง (ประมาณ 1 บาทต่อรุ่น)</p></td></tr>';
+		echo '<tr><th>ดึงสเปกเมื่อมีคนค้นหา</th><td>รวมไม่เกิน <input type="number" min="0" max="1000" name="spec_daily_max" value="' . esc_attr( $s['spec_daily_max'] ) . '" class="small-text"> รุ่นต่อวัน · ผู้ชม 1 คนขอได้ <input type="number" min="1" max="100" name="spec_per_ip" value="' . esc_attr( $s['spec_per_ip'] ) . '" class="small-text"> รุ่นต่อชั่วโมง · ข้อมูลเก่ากว่า <input type="number" min="7" max="365" name="detail_days" value="' . esc_attr( $s['detail_days'] ) . '" class="small-text"> วัน ดึงใหม่เมื่อมีคนเลือก<p><label>แหล่งข้อมูลรายละเอียด: <select name="spec_source"><option value="news"' . selected( $s['spec_source'], 'news', false ) . '>เว็บผู้ผลิตก่อน ถ้าไม่มีค่อยใช้เว็บข่าวรถไทยที่เชื่อถือได้ (หาได้มากกว่า)</option><option value="official"' . selected( $s['spec_source'], 'official', false ) . '>เว็บผู้ผลิตอย่างเดียว (จำกัดโดเมนของแบรนด์ ถ้าไม่มีข้อมูลจะขึ้น "ไม่พบ")</option></select></label></p><p class="description">งานรายวันเก็บแค่ชื่อรุ่น รายละเอียด (ราคา ขุมพลัง มิติตัวถัง) ดึงจากเว็บผู้ผลิตเฉพาะเมื่อมีคนเลือกรุ่นนั้น แล้วเก็บไว้ ระบบไม่ดึงเองเบื้องหลัง (ประมาณ 1 บาทต่อรุ่น)</p></td></tr>';
 		echo '<tr><th>ค้นเว็บสูงสุดต่อยี่ห้อ</th><td><input type="number" min="1" max="15" name="max_search" value="' . esc_attr( $s['max_search'] ) . '" class="small-text"> ครั้ง <span class="description">(ครั้งละ $0.01)</span></td></tr>';
 		echo '<tr><th>ยี่ห้อที่ติดตาม</th><td><textarea name="brands" rows="12" class="large-text code">' . esc_textarea( $s['brands'] ) . '</textarea><p class="description">บรรทัดละยี่ห้อ ใส่แบรนด์ย่อยในวงเล็บได้ เช่น <code>GWM (Haval, ORA, Tank, WEY)</code> รุ่นของแบรนด์ย่อยจะอยู่ใต้ชื่อหลัก<br>ใส่ลิงก์หน้ารวมรุ่น/ราคาทางการต่อท้ายด้วย <code>|</code> ได้ เช่น <code>Toyota | https://www.toyota.co.th/...</code> ระบบจะเทียบหน้านั้นทุกวันฟรี</p></td></tr>';
 		echo '<tr><th>เว็บที่ห้ามดึงข้อมูล</th><td><input type="text" name="blocked" value="' . esc_attr( $s['blocked'] ) . '" class="large-text code"><p class="description">AI จะไม่ค้นหรือเปิดเว็บเหล่านี้ (เช่น เว็บที่ข้อตกลงการใช้งานห้ามดึงข้อมูลอัตโนมัติ) คั่นด้วยจุลภาค</p></td></tr>';
